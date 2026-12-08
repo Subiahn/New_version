@@ -157,7 +157,7 @@ python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.e
 
 ## 단계별 실행 (대상을 직접 골라서 진행)
 
-`pipeline`과 같은 작업을 단계마다 나눠서 실행하는 명령입니다. 특정 Device/Interface나 Application만 보고 싶을 때, 중간 결과를 확인하면서 진행할 때 사용합니다.
+`pipeline`과 같은 작업(1~4단계)을 단계마다 나눠서 실행하는 명령과, 그 뒤의 Application 등록(5단계)입니다. 특정 Device/Interface나 Application만 보고 싶을 때, 중간 결과를 확인하면서 진행할 때 사용합니다.
 
 | 단계 | 하는 일 | 명령 | 결과 위치 |
 |---|---|---|---|
@@ -165,6 +165,7 @@ python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.e
 | 2 | Top 50 조회 | `top` 또는 `run-targets` | `01_top/` |
 | 3 | Application별 상세(IP/Port) 조회 | `detail` 또는 `detail-targets-yaml` → `run-detail-targets` | `03_detail/<APP>/` |
 | 4 | IP/Port 후보 + Hostname 조회 | `postprocess --hostname-lookup` 또는 `extract-candidates` → `hostname-lookup` | `04_candidates/<APP>/`, `05_hostname/<APP>/` |
+| 5 | Application 등록 | `make_registration.py` → (사람 검토) → `netscout_sync.py` → `netscout_sync.py --apply` | 등록 검토 Excel, `results/sync_*/` |
 
 아래 예시는 Ubuntu(bash) 기준이며, 반복되는 값은 변수로 먼저 정해둡니다.
 
@@ -305,6 +306,64 @@ output/YYYYMMDD/04_candidates/<APP>/ip_port_candidates.yaml
 output/YYYYMMDD/05_hostname/<APP>/hostname_lookup.xlsx
 ```
 
+### 5단계. Application 등록
+
+Hostname 조회 결과를 보고 NETSCOUT에 Application을 등록합니다. 등록은 `python -m netscout`과 분리된 별도 도구(`tools/registration/`)이고, `pipeline`에도 들어 있지 않습니다. 사람이 Excel을 검토하고 승인한 다음에만 적용됩니다. 자세한 규칙은 [`tools/registration/README.md`](tools/registration/README.md)를 참고하십시오.
+
+**① 등록 검토 Excel 만들기** (API 호출 없음)
+
+```bash
+python3 ./tools/registration/make_registration.py --input ./output/$DAY/05_hostname/TCP_OTHER/hostname_lookup.xlsx --output ./output/$DAY/05_hostname/TCP_OTHER/registration_review.xlsx
+```
+
+Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. 모든 행은 `Register = N`으로 시작하고, Application 이름은 자동으로 만들지 않습니다. 이미 있는 파일에는 덮어쓰지 않으니 새 이름을 주십시오.
+
+**② Excel 검토 후 직접 입력**
+
+등록할 행마다 아래 칸을 채웁니다. `Review` 칸에 무엇을 확인해야 하는지 적혀 있습니다.
+
+| 칸 | 입력 값 |
+|---|---|
+| `Register` | 등록할 행은 `Y` |
+| `ApplicationName` | 등록할 이름 (최대 32자, 특수문자 일부 불가) |
+| `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래), `URL` |
+| `ParentApplication` | SBA/WKA는 `TCP`·`UDP`·`SCTP`, CHILD는 기존 앱(예: `HTTPS`), URL은 `HTTP`·`HTTPS` |
+| `Protocol` | `TCP` 또는 `UDP` (SBA/WKA는 `ParentApplication`과 같아야 함) |
+
+원본을 남기려면 검토한 파일을 따로 복사해 승인본으로 씁니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx`
+
+**③ 계획만 확인** (NETSCOUT에서 현재 Application을 GET으로 조회만 함)
+
+```bash
+export NETSCOUT_PASSWORD='비밀번호'   # 또는 생략하면 실행 중에 입력을 받음
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --insecure
+```
+
+Windows: `$env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"`로 비밀번호를 넣고 같은 명령을 `python .\tools\registration\netscout_sync.py ...`로 실행합니다.
+
+이 도구는 `config.test.yaml`을 읽지 않습니다. 서버 주소는 `--base-url`(https만 가능), 계정은 `--username`과 `NETSCOUT_PASSWORD`로 지정합니다. 사내 CA 파일이 있으면 `--insecure` 대신 `--ca-file ./internal-ca.pem`을 권장합니다.
+
+항목마다 판정이 출력되고, `results/sync_YYYYMMDD_HHMMSS_*/plan.json`에 저장됩니다.
+
+| 판정 | 의미 |
+|---|---|
+| `CREATE` | 새로 만듦 |
+| `MATCHED` | 이미 같음. 아무것도 하지 않음 |
+| `ADD_IP` / `ADD_PORT` | 기존 Application에 IP나 Port를 추가 (기존 값은 유지) |
+| `CONFLICT` | 자동 적용하지 않음. 다른 앱과 IP 겹침(같은 Excel 안 포함), 부모 Application 없음, URL 중복, 유형/부모 불일치 |
+
+**④ 승인 후 적용**
+
+계획에 `CONFLICT`가 없을 때만 진행합니다. `CONFLICT`가 하나라도 있으면 `--apply`는 아무것도 바꾸지 않습니다.
+
+```bash
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --insecure --apply
+```
+
+계획을 다시 보여준 뒤 `SYNC`를 정확히 입력해야 적용됩니다. 적용한 항목마다 GET으로 다시 조회해 확인하고, 결과는 `results/sync_*/results.json`에 남습니다. 중간에 실패하면 그 자리에서 멈추고, 이미 적용된 앞쪽 항목은 되돌리지 않습니다. 이 도구는 Application 삭제나 기존 IP/Port 제거를 하지 않습니다.
+
+같은 승인본으로 ③을 다시 실행하면 적용된 항목이 `MATCHED`로 나와야 합니다.
+
 ### 주의: 같은 날 여러 번 실행할 때
 
 단계별 명령은 모두 `output/YYYYMMDD/` 한 폴더에 결과를 쌓습니다. 4단계는 `03_detail/<APP>/` 안의 Excel을 **전부** 읽습니다. 그래서 같은 날 같은 Application을 두 번 조회했다면(예: 3단계 A를 실행한 뒤 B로 다시 조회) 두 결과가 후보에 합쳐집니다.
@@ -329,6 +388,8 @@ output/YYYYMMDD/05_hostname/<APP>/hostname_lookup.xlsx
 | `extract-candidates` | 4 | X |
 | `hostname-lookup` | 4 | X (Hostname 조회 사이트만 호출) |
 | `pipeline` | 1~4 전체 | O |
+| `tools/registration/make_registration.py` | 5 | X |
+| `tools/registration/netscout_sync.py` | 5 | O (Config API. `--apply` 없으면 GET만) |
 
 모든 명령은 `--help`로 전체 옵션을 볼 수 있습니다. 예: `python3 -m netscout detail --help`
 
