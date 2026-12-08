@@ -1,8 +1,11 @@
 # netscout-auto v0.91
 
-> **v0.91:** v0.90의 버그 수정과 안정성 개선 버전입니다. Batch 실행 속도, Data API 인증, 토큰 재발급 문제를 고쳤고 자동 재시도를 추가했습니다.
-> 명령어와 설정 파일은 v0.90과 같습니다. 바뀐 내용은 [v0.91 릴리스 노트](RELEASE_NOTES_V0_91.md)를 참고하십시오.
-> 아래 내용은 v0.90 기준 설명이며 v0.91에도 그대로 적용됩니다.
+> **v0.91 주요 변경**
+> - `pipeline` 명령 추가: Inventory → Top N → 등록 앱 제외 → Detail → IP/Port 후보 → Hostname Excel을 한 번에 실행 ([사용법](#0-한-번에-실행-pipeline))
+> - Oracle Hostname 조회 기능 제거 (Hostname은 사내 웹 조회 사이트로 조회)
+> - Application 등록 도구의 충돌 검사 보강, Batch 실행 속도·인증·토큰 버그 수정
+>
+> 기존 단계별 명령과 설정 파일은 v0.90과 같습니다. 자세한 내용은 [v0.91 릴리스 노트](RELEASE_NOTES_V0_91.md)를 참고하십시오.
 
 
 v0.90는 검증된 조회·분석·후처리 CLI와 Application 등록 동기화 도구를 하나의 정제된 릴리스로 제공합니다. 등록 기능은 안전성을 위해 독립 도구로 유지합니다.
@@ -60,6 +63,10 @@ output/
       HTTPS/
         hostname_lookup.xlsx
     run_summary.txt
+    pipeline_HHMMSS/          # pipeline 명령은 실행마다 이 폴더 아래에 같은 구조로 저장
+      00_inventory/ ... 05_hostname/
+      pipeline_summary.yaml
+      run_summary.txt
 ```
 
 ## 준비
@@ -92,8 +99,61 @@ python -m netscout --help
 - `config/config.test.yaml`: 로컬 테스트 환경에서 공통 `python -m netscout` CLI가 사용하는 파일입니다. 실제 환경값이 들어갈 수 있으므로 Git에 포함하지 않습니다.
 - `hostname_lookup.example.yaml`: Hostname 조회 기능의 배포용 예제입니다.
 - `hostname_lookup.lab.yaml`: 로컬 Docker/Lab 환경에서 Hostname 조회를 시험할 때 사용합니다.
+- `pure_xlsx/`: `pipeline`과 `compare-inventory-apps`가 사용하는 순수 Inventory Excel을 넣는 폴더입니다. Git에 포함하지 않습니다.
 
 `tools/registration/netscout_sync.py`는 위 설정 YAML을 읽지 않습니다. 등록 대상 서버는 `--base-url`, 계정은 `--username`과 환경변수 또는 암호 프롬프트, TLS 방식은 `--insecure` 또는 `--ca-file`로 직접 지정합니다.
+
+## 0. 한 번에 실행 (pipeline)
+
+아래 1~8단계를 사람 개입 없이 한 번에 실행합니다. 전체 Device/Interface를 조회하고, 직접 등록한 Application은 Detail 조회에서 제외합니다.
+
+준비물:
+
+- `config/config.test.yaml`, `config/.env.local`: 기존과 동일
+- `config/hostname_lookup.yaml`: 사내 Hostname 조회 사이트 설정 (`config/hostname_lookup.example.yaml` 복사 후 수정)
+- `pure_xlsx/` 폴더에 **순수 Inventory Excel 1개**: 아무 Application도 직접 등록하지 않은 상태에서 `inventory` 명령으로 뽑은 파일. 직접 등록한 Application을 찾는 기준이 됩니다.
+
+```bash
+python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local
+```
+
+Windows:
+
+```powershell
+python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local
+```
+
+실행 순서:
+
+1. Inventory 조회 (한 번만) → `00_inventory/`
+2. 순수 Inventory와 비교해 직접 등록한 Application 목록 생성 → `02_targets/manual_registered_apps.yaml`
+3. 전체 Device/Interface 대상 YAML 생성 → `02_targets/targets.yaml`
+4. Interface별 Top N → `01_top/`
+5. Detail 대상 YAML 생성 후 직접 등록한 Application 제외 → `02_targets/detail_targets_filtered.yaml`
+   (`TCP_OTHER`, `UDP_OTHER`, `UNKNOWN` 등은 보호되어 제외하지 않음)
+6. Detail (IP/Port) → `03_detail/<APP>/`
+7. IP/Port 후보 → `04_candidates/<APP>/`
+8. Hostname 조회 → `05_hostname/<APP>/hostname_lookup.xlsx` (같은 IP는 한 번만 조회)
+
+결과는 실행마다 `output/YYYYMMDD/pipeline_HHMMSS/` 폴더에 따로 저장되므로, 같은 날 여러 번 실행하거나 단계별 명령을 따로 실행해도 결과가 섞이지 않습니다. 단계별 건수와 실패 목록은 `pipeline_summary.yaml`에 남습니다.
+
+자주 쓰는 옵션:
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `--duration` | `LAST_7_DAYS` | Top/Detail 조회 기간 |
+| `--top-n` | `50` | Interface별 Top N |
+| `--detail-top-n` | `50` | Interface별로 Detail 조회할 상위 Application 수 |
+| `--device-filter`, `--interface-filter` | 없음 | 조회 대상 줄이기 (예: `--device-filter DEV1`) |
+| `--pure-inventory` | `pure_xlsx/`의 xlsx 1개 | 순수 Inventory 파일 직접 지정 |
+| `--skip-manual-filter` | | 등록 앱 제외 없이 Top 결과 전체를 Detail 조회 |
+| `--hostname-config` | `config/hostname_lookup.yaml` | Hostname 조회 사이트 설정 |
+| `--skip-hostname` | | Hostname 조회 생략 |
+| `--dry-run` | | Inventory와 대상 YAML만 만들고 Top/Detail/Hostname 조회는 하지 않음 |
+
+순수 Inventory 파일이나 Hostname 설정이 없으면 NETSCOUT API를 호출하기 전에 멈추고 이유를 알려줍니다. 일부 Interface나 Application 조회가 실패해도 나머지는 계속 진행하고, 실패가 있으면 종료 코드 1을 반환합니다.
+
+등록은 pipeline에 포함하지 않습니다. Hostname 결과를 검토한 뒤 `tools/registration/` 도구로 진행하십시오.
 
 ## 1. Inventory
 
@@ -204,6 +264,8 @@ python3 -m netscout extract-candidates --detail-root ./output/YYYYMMDD/03_detail
 ```
 
 ## 권장 운영 순서
+
+전체를 자동으로 돌릴 때는 `pipeline` 하나로 충분합니다. 대상을 사람이 골라가며 진행할 때는 아래 순서를 따릅니다.
 
 1. `inventory`
 2. `top`
