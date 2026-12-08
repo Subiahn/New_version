@@ -4,7 +4,9 @@ Python 3.10+, openpyxl. No application names are generated.
 import sys
 from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / 'vendor'))
+# 설치된 패키지를 우선하고, 없을 때만 vendor를 사용한다.
+if str(PROJECT_ROOT / 'vendor') not in sys.path:
+    sys.path.append(str(PROJECT_ROOT / 'vendor'))
 import argparse
 import re
 from openpyxl import Workbook, load_workbook
@@ -126,4 +128,4 @@ if __name__ == '__main__':
         main()
     except Exception as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

@@ -1,0 +1,6 @@
+# 배포용 vendor 패키지와 이전 버전 코드는 검사하지 않는다.
+extend-exclude = ["vendor", "legacy"]
+line-length = 140
+
+[lint]
+select = ["F", "E9", "B904"]

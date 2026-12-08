@@ -35,7 +35,6 @@ from netscout_automation.client import NetscoutClient
 from netscout_automation.config import NetscoutSettings
 from netscout_automation.http_session import get_session
 from netscout_automation.parsers import (
-    APPLICATION_COLUMNS,
     DEVICE_COLUMNS,
     INTERFACE_COLUMNS,
     parse_applications_response,
@@ -1990,6 +1989,17 @@ def export_traffic_xlsx(
     )
 
 
+def append_text_safe_row(worksheet: Any, values: list[Any]) -> None:
+    """행을 추가하되 `=`로 시작하는 외부 문자열이 Excel 수식으로 실행되지 않게 텍스트로 저장한다.
+
+    값 자체는 바꾸지 않으므로 다시 읽어도 원래 문자열이 그대로 나온다.
+    """
+    worksheet.append(values)
+    for cell in worksheet[worksheet.max_row]:
+        if cell.data_type == "f":
+            cell.data_type = "s"
+
+
 def write_xlsx(path: str | Path, sheets: list[tuple[str, list[str], list[dict[str, Any]]]]) -> Path:
     """여러 sheet를 가진 XLSX 파일을 생성한다."""
     output_path = Path(path)
@@ -2004,7 +2014,7 @@ def write_xlsx(path: str | Path, sheets: list[tuple[str, list[str], list[dict[st
         for cell in worksheet[1]:
             cell.font = Font(bold=True)
         for row in rows:
-            worksheet.append([row.get(column) for column in columns])
+            append_text_safe_row(worksheet, [row.get(column) for column in columns])
         worksheet.freeze_panes = "A2"
         worksheet.auto_filter.ref = worksheet.dimensions
         for column_cells in worksheet.columns:

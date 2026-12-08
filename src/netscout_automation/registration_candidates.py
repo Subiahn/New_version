@@ -29,7 +29,7 @@ from .parsers import (
     parse_device_interfaces_response,
     parse_devices_response,
 )
-from .tcp_other import SearchTarget, TcpOtherError, deduplicate_search_targets, search_application
+from .tcp_other import SearchTarget, deduplicate_search_targets, search_application
 
 logger = logging.getLogger(__name__)
 

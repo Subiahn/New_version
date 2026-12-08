@@ -8,9 +8,11 @@ from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for dependency_path in (PROJECT_ROOT / 'vendor', PROJECT_ROOT / 'src'):
-    if str(dependency_path) not in sys.path:
-        sys.path.insert(0, str(dependency_path))
+if str(PROJECT_ROOT / 'src') not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT / 'src'))
+# 설치된 패키지를 우선하고, 없을 때만 vendor를 사용한다.
+if str(PROJECT_ROOT / 'vendor') not in sys.path:
+    sys.path.append(str(PROJECT_ROOT / 'vendor'))
 
 from netscout_api import NetscoutClient
 from registration_rules import parse_response, read_excel, verify, xml_for
@@ -76,4 +78,4 @@ if __name__ == '__main__':
         main()
     except Exception as exc:
         print(f'ERROR: {exc}')
-        raise SystemExit(1)
+        raise SystemExit(1) from None

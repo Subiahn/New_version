@@ -244,6 +244,17 @@ def lookup_one_ip(ip: str, config: dict[str, Any]) -> dict[str, Any]:
     return {'Found': False, 'Hostname': '', 'Site': '', 'Source URL': '', 'Error': ' | '.join(errors)}
 
 
+def append_text_safe_row(worksheet: Any, values: list[Any]) -> None:
+    """행을 추가하되 `=`로 시작하는 외부 문자열이 Excel 수식으로 실행되지 않게 텍스트로 저장한다.
+
+    값 자체는 바꾸지 않으므로 다시 읽어도 원래 문자열이 그대로 나온다.
+    """
+    worksheet.append(values)
+    for cell in worksheet[worksheet.max_row]:
+        if cell.data_type == "f":
+            cell.data_type = "s"
+
+
 def write_excel(candidates: list[dict[str, str]], lookup_cache: dict[str, dict[str, Any]], output: Path) -> None:
     wb = Workbook()
     ws = wb.active
@@ -252,9 +263,9 @@ def write_excel(candidates: list[dict[str, str]], lookup_cache: dict[str, dict[s
     ws.append(headers)
     for candidate in candidates:
         lookup = lookup_cache[candidate['IP']]
-        ws.append([candidate['IP'], candidate['Port'], candidate['Application'],
-                   lookup['Found'], lookup['Hostname'], lookup['Site'],
-                   lookup['Source URL'], lookup['Error']])
+        append_text_safe_row(ws, [candidate['IP'], candidate['Port'], candidate['Application'],
+                                  lookup['Found'], lookup['Hostname'], lookup['Site'],
+                                  lookup['Source URL'], lookup['Error']])
     ws.freeze_panes = 'A2'
     ws.auto_filter.ref = ws.dimensions
     summary = wb.create_sheet('Run_Summary')

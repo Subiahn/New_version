@@ -27,8 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS_DIR = Path(__file__).resolve().parent
 VENDOR = ROOT / "vendor"
 
-if VENDOR.exists():
-    sys.path.insert(0, str(VENDOR))
+if VENDOR.exists() and str(VENDOR) not in sys.path:
+    # 설치된 패키지를 우선하고, 없을 때만 vendor를 사용한다.
+    sys.path.append(str(VENDOR))
 
 
 def load_extract_module() -> Any:
