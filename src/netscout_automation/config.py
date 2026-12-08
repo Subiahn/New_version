@@ -46,8 +46,12 @@ class ConfigError(ValueError):
     """설정값 또는 필수 인증정보가 없을 때 발생한다."""
 
 
-def load_dotenv_file(path: str | Path = ".env.local") -> None:
-    """기존 환경변수를 덮어쓰지 않고 단순 KEY=VALUE 형식만 로드한다."""
+def load_dotenv_file(path: str | Path = ".env.local", override: bool = False) -> None:
+    """단순 KEY=VALUE 형식만 로드한다.
+
+    기본값은 기존 환경변수를 덮어쓰지 않는다. token 재발급 직후처럼 파일 값이
+    최신인 경우에만 `override=True`로 호출한다.
+    """
     env_path = Path(path)
     if not env_path.exists():
         return
@@ -57,11 +61,24 @@ def load_dotenv_file(path: str | Path = ".env.local") -> None:
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, value = stripped.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if override:
+            os.environ[key] = value
+        else:
+            os.environ.setdefault(key, value)
 
 
-def load_settings(config_path: str | Path, env_path: str | Path = ".env.local") -> NetscoutSettings:
-    """CLI 1회 실행에 필요한 YAML 설정과 NETSCOUT 인증정보를 로드한다."""
+def load_settings(
+    config_path: str | Path,
+    env_path: str | Path = ".env.local",
+    auth_type_override: str | None = None,
+) -> NetscoutSettings:
+    """CLI 1회 실행에 필요한 YAML 설정과 NETSCOUT 인증정보를 로드한다.
+
+    `auth_type_override`를 지정하면 YAML의 auth_type/data_auth_type 대신 그 값을 쓴다.
+    (NSSESSIONID 발급 요청처럼 Basic 계정이 필요한 경우에 사용한다.)
+    """
     load_dotenv_file(env_path)
 
     path = Path(config_path)
@@ -79,6 +96,8 @@ def load_settings(config_path: str | Path, env_path: str | Path = ".env.local") 
 
     auth_type = normalized_auth_type(netscout.get("auth_type", "basic"))
     data_auth_type = normalized_auth_type(netscout.get("data_auth_type", auth_type))
+    if auth_type_override:
+        auth_type = data_auth_type = normalized_auth_type(auth_type_override)
     username = os.getenv("NETSCOUT_USERNAME", "")
     password = os.getenv("NETSCOUT_PASSWORD", "")
     session_token = first_env_value(

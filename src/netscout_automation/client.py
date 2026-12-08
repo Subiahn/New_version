@@ -11,6 +11,7 @@ import urllib3
 
 from .auth import auth_log_label, is_token_auth, request_auth_kwargs
 from .config import NetscoutSettings
+from .http_session import get_session
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ class NetscoutClient:
 
     def _get(self, url: str) -> requests.Response:
         """설정된 인증 방식이 포함된 Config API GET 요청을 보낸다."""
-        return requests.get(
+        return get_session(self.settings).get(
             url,
             headers={"Content-Type": "application/xml", "Accept": "application/json, application/xml"},
             verify=self.settings.verify_ssl,

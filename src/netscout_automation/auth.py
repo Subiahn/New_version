@@ -41,7 +41,7 @@ def auth_kwargs_for_type(settings: Any, selected_auth_type: str) -> dict[str, An
         return {"auth": HTTPBasicAuth(settings.username, settings.password)}
     if auth_type in TOKEN_AUTH_TYPES:
         return {"cookies": {"NSSESSIONID": settings.session_token}}
-    raise ValueError(f"Unsupported auth_type: {settings.auth_type}")
+    raise ValueError(f"Unsupported auth_type: {selected_auth_type}")
 
 
 def data_auth_log_label(settings: Any) -> str:

@@ -25,8 +25,8 @@ import requests
 import urllib3
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from requests.auth import HTTPBasicAuth
 
+from .auth import data_request_auth_kwargs
 from .config import NetscoutSettings
 
 logger = logging.getLogger(__name__)
@@ -113,7 +113,7 @@ def search_application(settings: NetscoutSettings, application: str) -> list[Sea
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         response = requests.get(
             url,
-            auth=HTTPBasicAuth(settings.username, settings.password),
+            **data_request_auth_kwargs(settings),
             headers={"Content-Type": "application/xml"},
             verify=settings.verify_ssl,
             timeout=settings.timeout,
@@ -316,7 +316,7 @@ def _fetch_tcp_other_rows(
         start = perf_counter()
         response = requests.post(
             url,
-            auth=HTTPBasicAuth(settings.username, settings.password),
+            **data_request_auth_kwargs(settings),
             headers={"Content-Type": "application/xml", "Accept": "application/json"},
             data=query_xml.encode("utf-8"),
             verify=settings.verify_ssl,

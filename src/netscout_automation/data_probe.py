@@ -16,8 +16,8 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 import urllib3
-from requests.auth import HTTPBasicAuth
 
+from .auth import data_request_auth_kwargs
 from .config import NetscoutSettings
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ def run_data_probe(
         response = requests.post(
             preview.url,
             data=xml_text.encode("utf-8"),
-            auth=HTTPBasicAuth(settings.username, settings.password),
+            **data_request_auth_kwargs(settings),
             headers={"Content-Type": preview.content_type, "Accept": preview.accept_type},
             verify=settings.verify_ssl,
             timeout=settings.timeout,

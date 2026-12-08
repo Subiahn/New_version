@@ -29,10 +29,11 @@ import urllib3
 import yaml
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
-from requests.auth import HTTPBasicAuth
 
+from netscout_automation.auth import data_request_auth_kwargs
 from netscout_automation.client import NetscoutClient
 from netscout_automation.config import NetscoutSettings
+from netscout_automation.http_session import get_session
 from netscout_automation.parsers import (
     APPLICATION_COLUMNS,
     DEVICE_COLUMNS,
@@ -647,9 +648,10 @@ def fetch_application_traffic_rows_with_xml(
         if not settings.verify_ssl:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         start = perf_counter()
-        response = requests.post(
+        # Data API 인증은 config의 data_auth_type(basic/nssessionid)을 따른다.
+        response = get_session(settings).post(
             url,
-            auth=HTTPBasicAuth(settings.username, settings.password),
+            **data_request_auth_kwargs(settings),
             headers={"Content-Type": "application/xml", "Accept": "application/json"},
             data=xml_text.encode("utf-8"),
             verify=settings.verify_ssl,
@@ -1019,6 +1021,8 @@ def run_top_from_targets_yaml(
     results: list[dict[str, Any]] = []
     success_count = 0
     failure_count = 0
+    # Inventory(Application/Device/Interface)는 Batch 전체에서 한 번만 수집한다.
+    inventory: Inventory | None = None
     for target in targets:
         device = str(target.get("device"))
         interface_filter = target_interface_filter(target)
@@ -1038,7 +1042,9 @@ def run_top_from_targets_yaml(
             results.append(result_row)
             continue
         try:
-            result = run_step2(settings, device, interface_filter, duration, top_n, output_dir)
+            if inventory is None:
+                inventory = collect_inventory(settings)
+            result = run_step2(settings, device, interface_filter, duration, top_n, output_dir, inventory=inventory)
             result_row["status"] = "success"
             result_row["output"] = str(result.output_path)
             success_count += 1
@@ -1186,6 +1192,8 @@ def run_detail_from_targets_yaml(
     results: list[dict[str, Any]] = []
     success_count = 0
     failure_count = 0
+    # Inventory(Application/Device/Interface)는 Batch 전체에서 한 번만 수집한다.
+    inventory: Inventory | None = None
     for target in targets:
         device = str(target.get("device"))
         interface_filter = target_interface_filter(target)
@@ -1211,7 +1219,19 @@ def run_detail_from_targets_yaml(
             results.append(result_row)
             continue
         try:
-            result = run_step3(settings, device, interface_filter, application, duration, output_dir, limit=limit, dedup_ip=dedup_ip)
+            if inventory is None:
+                inventory = collect_inventory(settings)
+            result = run_step3(
+                settings,
+                device,
+                interface_filter,
+                application,
+                duration,
+                output_dir,
+                limit=limit,
+                dedup_ip=dedup_ip,
+                inventory=inventory,
+            )
             result_row["status"] = "success"
             result_row["output"] = str(result.output_path)
             success_count += 1
@@ -1299,10 +1319,13 @@ def run_step2(
     top_n: int,
     output_dir: str | Path = ".",
     output_file: str | None = None,
+    inventory: Inventory | None = None,
 ) -> StepResult:
     """STEP 2: Device / Interface 기준 Application Bit Rate Top N을 생성한다."""
     time_def = build_time_def(duration, None, None, "NO_RESOLUTION")
-    return run_step2_for_time_def(settings, device_name, interface_filter, time_def, top_n, output_dir, output_file)
+    return run_step2_for_time_def(
+        settings, device_name, interface_filter, time_def, top_n, output_dir, output_file, inventory=inventory
+    )
 
 
 def run_step2_for_time_def(
@@ -1313,9 +1336,14 @@ def run_step2_for_time_def(
     top_n: int,
     output_dir: str | Path = ".",
     output_file: str | None = None,
+    inventory: Inventory | None = None,
 ) -> StepResult:
-    """STEP 2: TimeDef 기반으로 Application Bit Rate Top N을 생성한다."""
-    inventory = collect_inventory(settings)
+    """STEP 2: TimeDef 기반으로 Application Bit Rate Top N을 생성한다.
+
+    Batch 실행에서는 미리 수집한 inventory를 넘겨 대상마다 Config API를 다시 호출하지 않는다.
+    """
+    if inventory is None:
+        inventory = collect_inventory(settings)
     interface = select_device_interface(inventory, device_name, interface_filter)
     monitor_ip = str(interface.get("deviceIPAddress"))
     ifn = str(interface.get("interfaceNumber"))
@@ -1343,10 +1371,22 @@ def run_step3(
     output_file: str | None = None,
     limit: int | None = 1000,
     dedup_ip: bool = False,
+    inventory: Inventory | None = None,
 ) -> StepResult:
     """STEP 3: 선택 Application의 Source/Destination IP/Port 상세를 생성한다."""
     time_def = build_time_def(duration, None, None, "NO_RESOLUTION")
-    return run_step3_for_time_def(settings, device_name, interface_filter, application_name, time_def, output_dir, output_file, limit, dedup_ip)
+    return run_step3_for_time_def(
+        settings,
+        device_name,
+        interface_filter,
+        application_name,
+        time_def,
+        output_dir,
+        output_file,
+        limit,
+        dedup_ip,
+        inventory=inventory,
+    )
 
 
 def run_step3_for_time_def(
@@ -1359,9 +1399,14 @@ def run_step3_for_time_def(
     output_file: str | None = None,
     limit: int | None = 1000,
     dedup_ip: bool = False,
+    inventory: Inventory | None = None,
 ) -> StepResult:
-    """STEP 3: TimeDef 기반으로 선택 Application 상세를 생성한다."""
-    inventory = collect_inventory(settings)
+    """STEP 3: TimeDef 기반으로 선택 Application 상세를 생성한다.
+
+    Batch 실행에서는 미리 수집한 inventory를 넘겨 대상마다 Config API를 다시 호출하지 않는다.
+    """
+    if inventory is None:
+        inventory = collect_inventory(settings)
     interface = select_device_interface(inventory, device_name, interface_filter)
     app_filter = find_application_id(inventory.applications, application_name)
     raw_rows = normalize_traffic_rows(

@@ -15,9 +15,9 @@ import requests
 import urllib3
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from requests.auth import HTTPBasicAuth
 
 from .client import NetscoutClient, NetscoutClientError
+from .auth import data_request_auth_kwargs
 from .config import NetscoutSettings
 from .parsers import APPLICATION_COLUMNS, ParserError, parse_applications_response
 from .tcp_other import SearchTarget, TcpOtherError, build_tcp_other_topnconv_query_xml, search_application
@@ -136,7 +136,7 @@ def fetch_topnconv_all_for_target(
         start = perf_counter()
         response = requests.post(
             url,
-            auth=HTTPBasicAuth(settings.username, settings.password),
+            **data_request_auth_kwargs(settings),
             headers={"Content-Type": "application/xml", "Accept": "application/json"},
             data=query_xml.encode("utf-8"),
             verify=settings.verify_ssl,

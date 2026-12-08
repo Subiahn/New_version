@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import requests
 import urllib3
-import yaml
 from requests.auth import HTTPBasicAuth
 
+from .auth import is_token_auth
 from .config import ConfigError, NetscoutSettings, load_dotenv_file, load_settings
 
 logger = logging.getLogger(__name__)
@@ -35,47 +36,37 @@ def load_settings_with_auto_token(
     try:
         settings = load_settings(config_path, env_path)
     except ConfigError as exc:
-        if "NETSCOUT_NSSESSIONID" not in str(exc):
+        if TOKEN_ENV_KEY not in str(exc):
             raise
-        settings = load_refresh_settings(config_path, env_path)
-        token_path = token_file_path(settings, env_path)
-        token = issue_nssessionid(settings)
-        update_token_env_file(token_path, token)
-        logger.info("NSSESSIONID token file updated path=%s", token_path)
-        return load_settings(config_path, token_path)
+        return _refresh_and_reload(config_path, env_path)
 
-    if refresh_token and settings.auth_type in {"nssessionid", "session_cookie", "cookie", "token"}:
-        refresh_settings = load_refresh_settings(config_path, env_path)
-        token_path = token_file_path(refresh_settings, env_path)
-        token = issue_nssessionid(refresh_settings)
-        update_token_env_file(token_path, token)
-        logger.info("NSSESSIONID token file refreshed path=%s", token_path)
-        return load_settings(config_path, token_path)
+    if refresh_token and is_token_auth(settings.auth_type):
+        return _refresh_and_reload(config_path, env_path)
 
     return settings
+
+
+def _refresh_and_reload(config_path: str | Path, env_path: str | Path) -> NetscoutSettings:
+    """새 token을 발급해 저장하고, 저장한 값을 우선 적용해 설정을 다시 로드한다."""
+    refresh_settings = load_refresh_settings(config_path, env_path)
+    token_path = token_file_path(refresh_settings, env_path)
+    token = issue_nssessionid(refresh_settings)
+    update_token_env_file(token_path, token)
+    # load_dotenv_file은 기본적으로 기존 환경변수를 덮어쓰지 않으므로,
+    # 이전 token이 process 환경에 남아 있으면 새 token이 무시된다. 새 값을 명시적으로 반영한다.
+    os.environ[TOKEN_ENV_KEY] = token
+    load_dotenv_file(token_path, override=True)
+    logger.info("NSSESSIONID token file updated path=%s", token_path)
+    return load_settings(config_path, token_path)
 
 
 def load_refresh_settings(config_path: str | Path, env_path: str | Path) -> NetscoutSettings:
     """token 발급용 Basic Auth 설정을 만든다.
 
     원래 config가 `auth_type: nssessionid`여도 발급 요청에는 username/password가
-    필요하므로, 같은 YAML을 Basic Auth로 임시 해석한다.
+    필요하므로, 같은 YAML을 Basic Auth로 해석한다. (임시 파일을 만들지 않는다.)
     """
-    load_dotenv_file(env_path)
-    path = Path(config_path)
-    if not path.exists():
-        raise ConfigError(f"Config file not found: {path}")
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    data.setdefault("netscout", {})["auth_type"] = "basic"
-    temp_config = path.with_suffix(path.suffix + ".token-refresh.tmp")
-    try:
-        temp_config.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
-        return load_settings(temp_config, env_path)
-    finally:
-        try:
-            temp_config.unlink()
-        except OSError:
-            pass
+    return load_settings(config_path, env_path, auth_type_override="basic")
 
 
 def issue_nssessionid(settings: NetscoutSettings) -> str:
@@ -178,3 +169,12 @@ def update_token_env_file(path: str | Path, token: str) -> None:
             new_lines.append("")
         new_lines.append(f"{TOKEN_ENV_KEY}={token}")
     env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    _restrict_permissions(env_path)
+
+
+def _restrict_permissions(path: Path) -> None:
+    """token/계정이 들어 있는 파일을 소유자만 읽고 쓸 수 있게 한다. (Windows에서는 무시된다.)"""
+    try:
+        path.chmod(0o600)
+    except OSError:
+        logger.debug("Could not restrict permissions path=%s", path)
