@@ -62,13 +62,25 @@ def main():
         payload_group = item['group'] if item['action'] == 'CREATE' else item['update_group']
         payload = xml_for(payload_group)
         (out / f"{len(results):04d}_{item['action']}.xml").write_bytes(payload)
-        if item['action'] == 'CREATE':
-            client.create(payload)
-        else:
-            client.update(item['name'], payload)
-        current = parse_response(client.get_all())
-        verify(item.get('verify_group', item['group']), current)
-        record['status'] = 'VERIFIED'
+        try:
+            if item['action'] == 'CREATE':
+                client.create(payload)
+            else:
+                client.update(item['name'], payload)
+            record['status'] = 'WRITTEN'
+            current = parse_response(client.get_all())
+            verify(item.get('verify_group', item['group']), current)
+            record['status'] = 'VERIFIED'
+        except Exception as exc:
+            # Stop at the first failure. Earlier items stay applied; results.json shows exactly where it stopped.
+            record['status'] = 'FAILED' if record['status'] == 'UNKNOWN' else 'WRITTEN_NOT_VERIFIED'
+            record['error'] = str(exc)
+            skipped = [{'action': x['action'], 'name': x['name'], 'status': 'NOT_ATTEMPTED'}
+                       for x in actionable[len(results):]]
+            (out / 'results.json').write_text(json.dumps(results + skipped, ensure_ascii=False, indent=2), encoding='utf-8')
+            print(f"Stopped at {item['name']} ({record['status']}). "
+                  f"{len(results) - 1} earlier change(s) were applied. Results: {out}")
+            raise
         (out / 'results.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'Applied and verified {len(results)} change(s). Results: {out}')
 

@@ -3,6 +3,7 @@ import ipaddress
 
 from registration_rules import networks, ports
 
+BASE_PARENTS = {'TCP', 'UDP', 'SCTP', 'IP'}
 ADDRESS_FIELD = {'SBA': 'ServerAddresses', 'CHILD': 'HostAddresses', 'URL': 'ServerAddresses'}
 PORT_FIELD = {'SBA': 'ServerPortRange', 'CHILD': 'AdditionalPort', 'WKA': 'ApplicationPort'}
 
@@ -49,9 +50,32 @@ def _overlap_owner(addresses, existing, own_name=None):
     return None
 
 
+def _conflict(plan, name, group, message):
+    plan.append({'action': 'CONFLICT', 'name': name, 'group': group, 'message': message})
+
+
+def _remember(planned, planned_urls, name, address_key, desired):
+    entry = {'ApplicationShortName': name}
+    if address_key and desired.get(address_key):
+        entry[address_key] = desired[address_key]
+    planned.append(entry)
+    if desired.get('URLAddress'):
+        planned_urls[desired['URLAddress']] = name
+
+
 def plan_sync(groups, existing):
-    """Return a side-effect-free plan. Updates only add addresses/ports."""
+    """Return a side-effect-free plan. Updates only add addresses/ports.
+
+    Checks (any failure makes the item CONFLICT, and --apply then writes nothing):
+    - server/host address overlaps another existing application
+    - server/host address overlaps another application earlier in the same file
+    - parent application missing from the inventory (new applications)
+    - URL already used by another application or earlier in the same file
+    """
     by_name = {a['ApplicationShortName'].casefold(): a for a in existing}
+    # Applications in this file that will be created or extended; later rows are checked against them.
+    planned = []
+    planned_urls = {}
     plan = []
     for group in groups:
         name, mode, desired = group['name'], group['mode'], group['fields']
@@ -60,11 +84,28 @@ def plan_sync(groups, existing):
         desired_addresses = _network_set(desired.get(address_key, '')) if address_key else set()
         owner = _overlap_owner(desired_addresses, existing, name if current else None)
         if owner:
-            plan.append({'action': 'CONFLICT', 'name': name, 'group': group,
-                         'message': f'Address overlaps application {owner}'})
+            _conflict(plan, name, group, f'Address overlaps application {owner}')
             continue
+        owner = _overlap_owner(desired_addresses, planned, name)
+        if owner:
+            _conflict(plan, name, group, f'Address overlaps application {owner} in the same input file')
+            continue
+        url = desired.get('URLAddress')
+        if url:
+            url_owner = next((a.get('ApplicationShortName', '?') for a in existing
+                              if a.get('URLAddress') == url and a.get('ApplicationShortName', '').casefold() != name.casefold()),
+                             None) or planned_urls.get(url)
+            if url_owner and url_owner.casefold() != name.casefold():
+                _conflict(plan, name, group, f'URL already used by application {url_owner}')
+                continue
         if current is None:
+            parent = desired.get('ParentApplication', '')
+            if parent and parent.upper() not in BASE_PARENTS and parent.casefold() not in by_name:
+                # Creating the parent in the same run is deliberately unsupported: register it first.
+                _conflict(plan, name, group, f'Parent application not found in NETSCOUT: {parent}')
+                continue
             plan.append({'action': 'CREATE', 'name': name, 'group': group, 'message': 'Application does not exist'})
+            _remember(planned, planned_urls, name, address_key, desired)
             continue
         incompatible = []
         for key in ('ApplicationType', 'ParentApplication'):
@@ -112,6 +153,7 @@ def plan_sync(groups, existing):
             plan.append({'action': '+'.join(labels), 'name': name, 'group': group,
                          'update_group': update_group, 'verify_group': verify_group,
                          'message': ', '.join(changes)})
+            _remember(planned, planned_urls, name, address_key, desired)
         else:
             plan.append({'action': 'MATCHED', 'name': name, 'group': group, 'message': 'Already matches'})
     return plan

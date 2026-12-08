@@ -45,7 +45,12 @@ python .\tools\registration\netscout_sync.py `
 - `MATCHED`: 이름, IP, 포트 등 관리 대상 값이 이미 일치
 - `ADD_IP`: 기존 Application에 새 IP만 합집합으로 추가
 - `ADD_PORT`: 기존 Application에 새 포트만 합집합으로 추가
-- `CONFLICT`: 다른 Application과 주소가 충돌하거나 유형/부모 등 변경 불가 조건이 불일치
+- `CONFLICT`: 아래 중 하나에 해당해 자동 적용하지 않는 항목
+  - 다른 Application(NETSCOUT에 이미 있는 것)과 서버/호스트 주소가 겹침
+  - 같은 입력 Excel 안의 앞쪽 Application과 서버/호스트 주소가 겹침 (v0.91)
+  - 신규 Application의 ParentApplication이 NETSCOUT에 없음 (TCP/UDP/SCTP/IP 제외, v0.91)
+  - URL Application의 URL이 다른 Application에서 이미 사용 중이거나 같은 파일에 중복 (v0.91)
+  - 기존 Application과 유형/부모 등 변경 불가 조건이 불일치
 
 동일한 파일을 다시 계획하면 서버 상태가 이미 같을 때 `MATCHED`가 됩니다. 같은 이름에 IP만 추가된 경우에는 기존 IP를 유지한 채 `ADD_IP`가 계획됩니다.
 
@@ -66,7 +71,14 @@ python .\tools\registration\netscout_sync.py `
 
 ADD_IP/ADD_PORT의 PUT 요청은 변경 필드만 보내지 않고 검토·승인된 desired 필드 전체에 기존 값과 신규 값의 합집합을 반영합니다. 이는 nGeniusONE v6.3.4 장비가 PUT에서 `ApplicationType` 등 식별 필드를 요구하는 동작을 반영한 것입니다.
 
-결과는 `results/sync_날짜_시간/` 아래의 `inventory_before.json`, `plan.json` 등에 저장됩니다.
+결과는 `results/sync_날짜_시간/` 아래의 `plan.json`, `results.json`, 요청 XML 파일에 저장됩니다.
+
+적용 중 하나라도 실패하면 그 자리에서 멈춥니다. 이미 적용된 앞쪽 항목은 되돌리지 않으며, `results.json`에 항목별 상태가 남습니다.
+
+- `VERIFIED`: 적용 후 GET으로 확인 완료
+- `FAILED`: POST/PUT 요청이 실패함 (서버에 반영되지 않음)
+- `WRITTEN_NOT_VERIFIED`: 요청은 성공했지만 재조회 검증이 실패함. NETSCOUT 화면에서 직접 확인 필요
+- `NOT_ATTEMPTED`: 앞 항목 실패로 시도하지 않음
 
 ## 테스트
 

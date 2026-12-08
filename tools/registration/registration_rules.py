@@ -169,6 +169,11 @@ def parse_response(data):
     return apps
 
 def preflight(groups, existing):
+    """Strict all-or-nothing check for brand-new applications only.
+
+    netscout_sync.py does not call this; it uses sync_planner.plan_sync, which runs the same
+    address/parent/URL checks per item and reports CONFLICT instead of raising.
+    """
     if not existing: raise ValueError('Inventory empty; stop for review')
     seen=list(existing)
     names={a['ApplicationShortName'].casefold() for a in existing}
