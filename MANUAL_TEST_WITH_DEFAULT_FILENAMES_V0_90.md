@@ -118,7 +118,6 @@ Get-ChildItem .\output -Recurse -Filter 'Netscout_Inventory_*.xlsx' |
 - `extract-candidates --output`
 - `compare-inventory-apps --output`
 - `filter-detail-targets --output`
-- `tools/oracle_query_hostname.py --output`
 - `tools/hostname_lookup_from_candidates.py --output`
 - `tcp-other-report --output`
 - `registration-candidates --output`

@@ -319,15 +319,6 @@ output/<날짜>/05_hostname/HTTPS/hostname_lookup.xlsx
 
 ## 12. 단계 8 — Registration 검토 Excel
 
-Oracle 11g 조회를 사용할 경우 단계 7의 HTTPS Lab 대신 아래 순서로 검증할 수 있다.
-
-```powershell
-docker compose -f .\docker\oracle11g-lab\docker-compose.yml up -d
-python .\tools\oracle_query_hostname.py --config .\config\oracle_hostname.lab.yaml
-```
-
-`config/oracle_hostname.lab.yaml`에는 TNS Admin 위치, 접속 별칭, 사용자, 비밀번호 파일, 조회 SQL과 입출력 파일이 정의된다. 비밀번호는 YAML에 직접 기록하지 않고 `config/*.password` 파일로 분리한다.
-
 ```powershell
 python .\tools\registration\make_registration.py `
   --input ".\output\YYYYMMDD\05_hostname\HTTPS\hostname_lookup.xlsx" `

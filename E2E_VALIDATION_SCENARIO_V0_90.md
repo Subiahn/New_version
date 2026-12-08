@@ -273,15 +273,6 @@ python -m netscout hostname-lookup `
 
 ## 13. 단계 8 — Registration Excel 생성 및 사람 검토
 
-Oracle 11g를 Hostname 원천으로 사용하는 환경에서는 단계 7의 HTTP 조회 대신 다음 명령으로 SQL*Plus 조회 결과를 만든다.
-
-```powershell
-docker compose -f .\docker\oracle11g-lab\docker-compose.yml up -d
-python .\tools\oracle_query_hostname.py --config .\config\oracle_hostname.lab.yaml
-```
-
-판정 기준은 컨테이너가 `healthy`이고, 입력 IP별 `FOUND`/`NOT_FOUND` 상태와 Hostname이 결과 Excel에 기록되는 것이다. 실제 운영에서는 `oracle_hostname.lab.yaml` 대신 별도로 관리하는 `config/oracle_hostname.yaml`을 사용한다.
-
 ```powershell
 python .\tools\registration\make_registration.py `
   --input ".\output\$RUN_DATE\05_hostname\hostname_lookup.xlsx" `

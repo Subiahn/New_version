@@ -6,26 +6,10 @@
 
 - `registration/`: 기존 V8 CLI와 분리된 Application 등록 Excel 생성, 계획 및 선택적 적용 도구
 - `nca/`: 향후 두 번째 Hostname 호출 모듈을 위한 예약 디렉터리
-- `oracle_query_hostname.py`: Oracle SQL*Plus로 IP 후보의 Hostname을 조회한다.
 - `compare_inventory_apps.py`: 순정/현재 Inventory Excel을 비교해 수동 등록 Application 후보를 만든다.
 - `filter_top_yaml_by_manual_apps.py`: Top 50 Detail 대상 YAML에서 수동 등록 Application을 `enabled: false`로 표시한다.
 - `extract_ip_port_candidates.py`: Application별 Detail Excel에서 IP/Port 후보와 중복 제거 IP 목록을 만든다.
 - `lookup_hostnames.py`: 중복 제거 IP 목록을 hostname 조회 사이트에 일괄 조회한다.
-
-## Oracle SQL*Plus Hostname 조회
-
-Oracle 11g를 포함한 Oracle Database에서 IP별 Hostname을 조회할 때 사용한다. Python Oracle 드라이버 대신 설치된 SQL*Plus 또는 Docker 컨테이너 내부 SQL*Plus를 호출한다.
-
-Windows PowerShell:
-
-```powershell
-python .\tools\oracle_query_hostname.py `
-  --config .\config\oracle_hostname.yaml `
-  --ip-candidates-yaml .\output\YYYYMMDD\04_candidates\HTTPS\ip_port_candidates.yaml `
-  --output .\output\YYYYMMDD\05_hostname\HTTPS\hostname_lookup_oracle.xlsx
-```
-
-설정 예시는 `config\oracle_hostname.example.yaml`, Docker 검증 절차는 `docker\oracle11g-lab\README.md`를 참고한다. 비밀번호는 설정 YAML에 넣지 않고 별도 `config\*.password` 파일 또는 실행 시 프롬프트로 입력한다.
 
 ## Inventory Application 비교 도구
 
