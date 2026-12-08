@@ -7,7 +7,6 @@ V8은 사람이 중간 결과를 확인하면서 다음 실행 대상을 고르�
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import logging
 import sys
 from pathlib import Path
@@ -40,7 +39,11 @@ try:
         stage_output_dir,
         staged_output_path,
     )
+    from .pipeline import PipelineOptions, run_pipeline
+    from .tool_loader import load_tool_module
 except ImportError:
+    from pipeline import PipelineOptions, run_pipeline
+    from tool_loader import load_tool_module
     from v8_core import (
         V81Error,
         append_run_summary,
@@ -87,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hostname-lookup", action="store_true", help="Run hostname lookup from candidate YAML.")
     parser.add_argument("--compare-inventory-apps", action="store_true", help="Compare pure/current Inventory and create manual app whitelist.")
     parser.add_argument("--filter-detail-targets", action="store_true", help="Disable manually registered apps in Detail targets YAML.")
+    parser.add_argument("--pipeline", action="store_true", help="Inventory부터 Top / Detail / 후보 / Hostname Excel까지 한 번에 실행한다.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     inventory = subparsers.add_parser("list", aliases=["inventory"], help="Application / Device / Interface 목록 Excel 생성")
@@ -212,6 +216,25 @@ def build_parser() -> argparse.ArgumentParser:
     filter_targets.add_argument("--output", required=True, type=Path, help="Required. filtered detail targets YAML output path.")
     filter_targets.add_argument("--disable-protected", action="store_true", help="Disable OTHER/UNKNOWN protection.")
     filter_targets.add_argument("--dry-run", action="store_true", help="Print stats without writing output.")
+
+    pipeline = subparsers.add_parser(
+        "pipeline",
+        help="전체 자동 실행: Inventory → Top N → 등록 앱 필터 → Detail → IP/Port 후보 → Hostname Excel",
+    )
+    add_common(pipeline)
+    pipeline.add_argument("--output-dir", default="output", help="선택. 출력 루트. 결과는 <output-dir>/YYYYMMDD/pipeline_HHMMSS/ 아래에 저장. 기본값 output")
+    pipeline.add_argument("--duration", default="LAST_7_DAYS", help="선택. Top/Detail 조회 기간. 기본값 LAST_7_DAYS")
+    pipeline.add_argument("--top-n", type=int, default=50, help="선택. Interface별 Top N. 기본값 50")
+    pipeline.add_argument("--detail-top-n", type=int, default=50, help="선택. Interface별 Detail 조회할 상위 Application 수. 기본값 50")
+    pipeline.add_argument("--limit", type=int, default=1000, help="선택. Detail 조회 최대 row 수. 기본값 1000")
+    pipeline.add_argument("--dedup-ip", action="store_true", help="선택. Detail Excel에 IP 중복 제거 시트를 추가한다.")
+    pipeline.add_argument("--device-filter", help="선택. Device Name 부분 문자열로 조회 대상을 줄인다.")
+    pipeline.add_argument("--interface-filter", help="선택. Interface Name 또는 Number로 조회 대상을 줄인다.")
+    pipeline.add_argument("--pure-inventory", type=Path, help="선택. 순수(초기) Inventory Excel. 기본값: pure_xlsx/ 폴더의 xlsx 1개")
+    pipeline.add_argument("--skip-manual-filter", action="store_true", help="선택. 등록 앱 필터 없이 Top 결과 전체를 Detail 조회한다.")
+    pipeline.add_argument("--hostname-config", type=Path, default=Path("config") / "hostname_lookup.yaml", help="선택. 사내 Hostname 조회 사이트 설정. 기본값 config/hostname_lookup.yaml")
+    pipeline.add_argument("--skip-hostname", action="store_true", help="선택. Hostname 조회 단계를 건너뛴다.")
+    pipeline.add_argument("--dry-run", action="store_true", help="선택. Inventory와 대상 YAML만 만들고 Data API/Hostname 조회는 하지 않는다.")
 
     return parser
 
@@ -409,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
                 yaml_path or "",
             )
             return 0
+        if args.command == "pipeline":
+            return run_pipeline_command(args)
         if args.command == "filter-detail-targets":
             module = load_tool_module("filter_top_yaml_by_manual_apps.py", "netscout_auto_filter_top_yaml_cli")
             top_yaml = module.load_yaml(args.top_yaml)
@@ -455,6 +480,7 @@ def normalize_option_command(argv: list[str]) -> list[str]:
         "--hostname-lookup": "hostname-lookup",
         "--compare-inventory-apps": "compare-inventory-apps",
         "--filter-detail-targets": "filter-detail-targets",
+        "--pipeline": "pipeline",
     }
     subcommands = set(option_to_command.values()) | {"list", "step1-list", "step2-top", "step3-detail"}
     # `--debug`는 위치와 상관없이 받는다. (예: `--top ... --debug`, `--debug --top ...`)
@@ -491,16 +517,48 @@ def default_detail_targets_output(top_xlsx: str) -> Path:
     return stage_output_dir("output", "02_targets") / "detail_targets.yaml"
 
 
-def load_tool_module(filename: str, module_name: str) -> Any:
-    """Load a script from tools as an internal CLI module."""
-    path = PROJECT_ROOT / "tools" / filename
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Cannot load tool module: {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
+def run_pipeline_command(args: argparse.Namespace) -> int:
+    """pipeline을 실행하고 단계별 결과를 로그로 요약한다."""
+    settings = load_settings(args.config, resolve_env_path(args.env))
+    options = PipelineOptions(
+        output_dir=Path(args.output_dir),
+        duration=args.duration,
+        top_n=args.top_n,
+        detail_top_n=args.detail_top_n,
+        limit=args.limit,
+        dedup_ip=args.dedup_ip,
+        device_filter=args.device_filter,
+        interface_filter=args.interface_filter,
+        pure_inventory=args.pure_inventory,
+        skip_manual_filter=args.skip_manual_filter,
+        hostname_config=args.hostname_config,
+        skip_hostname=args.skip_hostname,
+        dry_run=args.dry_run,
+    )
+    result = run_pipeline(settings, options)
+    logger.info(
+        "%s pipeline completed targets=%s top_ok=%s top_failed=%s manual_registered_apps=%s "
+        "detail_targets=%s detail_disabled_by_filter=%s detail_ok=%s detail_failed=%s "
+        "hostname_found=%s/%s dry_run=%s",
+        VERSION_LABEL,
+        result.targets_count,
+        result.top_success,
+        result.top_failed,
+        result.manual_apps_count,
+        result.detail_targets_count,
+        result.detail_disabled_by_manual_filter,
+        result.detail_success,
+        result.detail_failed,
+        result.hostname_found,
+        result.hostname_unique_ips,
+        result.dry_run,
+    )
+    for row in result.hostname_outputs:
+        logger.info("pipeline hostname output application=%s status=%s output=%s", row.get("application"), row.get("status"), row.get("output", ""))
+    for failure in result.failures:
+        logger.warning("pipeline failure stage=%s target=%s error=%s", failure["stage"], failure["target"], failure["error"])
+    logger.info("pipeline run_root=%s summary=%s", result.run_root, result.summary_path)
+    return 0 if result.failure_count == 0 else 1
 
 
 def run_postprocess_command(args: argparse.Namespace) -> dict[str, Any]:

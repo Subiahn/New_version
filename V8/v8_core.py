@@ -1009,6 +1009,7 @@ def run_top_from_targets_yaml(
     targets_yaml: str | Path,
     output_dir: str | Path,
     dry_run: bool = False,
+    inventory: Inventory | None = None,
 ) -> BatchTopResult:
     """편집된 targets YAML을 읽어 enabled 대상마다 Top N을 실행한다.
 
@@ -1021,7 +1022,7 @@ def run_top_from_targets_yaml(
     success_count = 0
     failure_count = 0
     # Inventory(Application/Device/Interface)는 Batch 전체에서 한 번만 수집한다.
-    inventory: Inventory | None = None
+    # 호출자(pipeline)가 이미 수집했다면 그대로 사용한다.
     for target in targets:
         device = str(target.get("device"))
         interface_filter = target_interface_filter(target)
@@ -1180,6 +1181,7 @@ def run_detail_from_targets_yaml(
     output_dir: str | Path,
     default_duration: str = "LAST_7_DAYS",
     dry_run: bool = False,
+    inventory: Inventory | None = None,
 ) -> BatchDetailResult:
     """편집된 detail targets YAML을 읽어 enabled 대상마다 Detail을 실행한다.
 
@@ -1192,7 +1194,7 @@ def run_detail_from_targets_yaml(
     success_count = 0
     failure_count = 0
     # Inventory(Application/Device/Interface)는 Batch 전체에서 한 번만 수집한다.
-    inventory: Inventory | None = None
+    # 호출자(pipeline)가 이미 수집했다면 그대로 사용한다.
     for target in targets:
         device = str(target.get("device"))
         interface_filter = target_interface_filter(target)
@@ -2042,7 +2044,7 @@ def stage_output_dir(output_dir: str | Path | None, stage: str) -> Path:
     directory = Path(output_dir or ".")
     if directory.name == stage:
         return directory
-    if directory.name.isdigit() and len(directory.name) == 8:
+    if is_run_root(directory):
         return directory / stage
     return daily_output_dir(directory) / stage
 
@@ -2098,9 +2100,24 @@ def daily_output_dir(output_dir: str | Path | None) -> Path:
     이미 마지막 경로가 `YYYYMMDD`이면 중복으로 날짜를 붙이지 않는다.
     """
     directory = Path(output_dir or ".")
-    if directory.name.isdigit() and len(directory.name) == 8:
+    if is_run_root(directory):
         return directory
     return directory / date_text()
+
+
+PIPELINE_RUN_PREFIX = "pipeline_"
+
+
+def is_run_root(directory: Path) -> bool:
+    """단계 폴더(00_inventory ~ 05_hostname)를 바로 아래에 두는 실행 root인지 확인한다.
+
+    - `output/YYYYMMDD`: 기존 수동 실행 root
+    - `output/YYYYMMDD/pipeline_HHMMSS`: pipeline 실행 root (실행마다 결과를 분리한다)
+    """
+    name = directory.name
+    if name.isdigit() and len(name) == 8:
+        return True
+    return name.startswith(PIPELINE_RUN_PREFIX) and name[len(PIPELINE_RUN_PREFIX):].isdigit()
 
 
 
