@@ -105,7 +105,7 @@ python -m netscout --help
 
 ## 0. 한 번에 실행 (pipeline)
 
-아래 1~8단계를 사람 개입 없이 한 번에 실행합니다. 전체 Device/Interface를 조회하고, 직접 등록한 Application은 Detail 조회에서 제외합니다.
+아래 [단계별 실행](#단계별-실행-대상을-직접-골라서-진행)의 1~4단계를 사람 개입 없이 한 번에 실행합니다. 전체 Device/Interface를 조회하고, 직접 등록한 Application은 Detail 조회에서 제외합니다.
 
 준비물:
 
@@ -155,127 +155,182 @@ python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.e
 
 등록은 pipeline에 포함하지 않습니다. Hostname 결과를 검토한 뒤 `tools/registration/` 도구로 진행하십시오.
 
-## 1. Inventory
+## 단계별 실행 (대상을 직접 골라서 진행)
+
+`pipeline`과 같은 작업을 단계마다 나눠서 실행하는 명령입니다. 특정 Device/Interface나 Application만 보고 싶을 때, 중간 결과를 확인하면서 진행할 때 사용합니다.
+
+| 단계 | 하는 일 | 명령 | 결과 위치 |
+|---|---|---|---|
+| 1 | Device/Interface 확인·선택 | `inventory`, `targets-yaml` | `00_inventory/`, `02_targets/targets.yaml` |
+| 2 | Top 50 조회 | `top` 또는 `run-targets` | `01_top/` |
+| 3 | Application별 상세(IP/Port) 조회 | `detail` 또는 `detail-targets-yaml` → `run-detail-targets` | `03_detail/<APP>/` |
+| 4 | IP/Port 후보 + Hostname 조회 | `postprocess --hostname-lookup` 또는 `extract-candidates` → `hostname-lookup` | `04_candidates/<APP>/`, `05_hostname/<APP>/` |
+
+아래 예시는 Ubuntu(bash) 기준이며, 반복되는 값은 변수로 먼저 정해둡니다.
 
 ```bash
-python3 -m netscout inventory --config ./config/config.test.yaml --env ./config/.env.local --output-dir ./output
+CONF="--config ./config/config.test.yaml --env ./config/.env.local"
+DAY=$(date +%Y%m%d)
 ```
 
-Windows:
+Windows PowerShell에서는 변수를 아래처럼 정하고, 명령의 `python3`는 `python`, `$CONF`는 `@CONF`, `./`는 `.\`로 바꿔 실행합니다. (PowerShell은 `$CONF`를 문자열 하나로 넘기기 때문에 배열과 `@CONF`를 써야 합니다.)
 
 ```powershell
-python -m netscout inventory --config .\config\config.test.yaml --env .\config\.env.local --output-dir .\output
+$CONF = @("--config", ".\config\config.test.yaml", "--env", ".\config\.env.local")
+$DAY = Get-Date -Format yyyyMMdd
+python -m netscout inventory @CONF --output-dir .\output
 ```
 
-## 2. Top N
+### 1단계. 조회할 Device / Interface 확인 및 선택
+
+먼저 전체 목록을 Excel로 뽑습니다.
 
 ```bash
-python3 -m netscout top --config ./config/config.test.yaml --env ./config/.env.local --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --duration LAST_7_DAYS --top-n 50 --output-dir ./output
+python3 -m netscout inventory $CONF --output-dir ./output
 ```
 
-## 3. Detail 대상 YAML 생성
+`output/YYYYMMDD/00_inventory/Netscout_Inventory_*.xlsx`에서 이름을 확인합니다.
+
+- `Device_List` 시트: `deviceName`(장비 이름), `deviceIPAddress`
+- `Interface_List` 시트: `deviceName`, `interfaceName`, `interfaceNumber`
+
+다음 단계에서 `--device`에는 장비 이름, alias, 장비 IP 중 하나를 넣습니다. 일부만 입력해도 하나로 특정되면 찾아줍니다.
+`--interface`에는 Interface 이름, 번호(`3`), `if3` 형식 중 하나를 넣습니다.
+
+여러 Device/Interface를 한꺼번에 돌리려면 대상 YAML을 만들고, 원하지 않는 항목은 `enabled: false`로 바꿉니다.
 
 ```bash
-python3 -m netscout detail-targets-yaml --top-xlsx ./output/YYYYMMDD/01_top/TopN파일.xlsx --detail-top-n 50 --limit 1000
+python3 -m netscout targets-yaml $CONF --device-filter "DUMMY_DEVICE" --duration LAST_7_DAYS --top-n 50
 ```
 
-기본 저장 위치:
+`--device-filter`(장비 이름 일부), `--interface-filter`(Interface 이름 또는 번호)로 처음부터 범위를 줄일 수 있습니다. 결과는 `output/YYYYMMDD/02_targets/targets.yaml`입니다.
 
-```text
-output/YYYYMMDD/02_targets/detail_targets.yaml
-```
+### 2단계. Top 50 조회
 
-## 4. Detail Batch 실행
-
-Dry-run:
+**A. Device/Interface 하나만**
 
 ```bash
-python3 -m netscout run-detail-targets --config ./config/config.test.yaml --env ./config/.env.local --targets ./output/YYYYMMDD/02_targets/detail_targets.yaml --output-dir ./output --default-duration LAST_7_DAYS --dry-run
+python3 -m netscout top $CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --duration LAST_7_DAYS --top-n 50 --output-dir ./output
 ```
 
-실행:
+기간은 `--duration`(`LAST_HOUR`, `LAST_24_HOURS`, `LAST_7_DAYS` 등) 대신 `--start-time 2026-08-30_00:00:00 --end-time 2026-08-31_00:00:00`처럼 직접 지정할 수도 있습니다.
+
+**B. 1단계에서 만든 targets.yaml의 여러 대상**
 
 ```bash
-python3 -m netscout run-detail-targets --config ./config/config.test.yaml --env ./config/.env.local --targets ./output/YYYYMMDD/02_targets/detail_targets.yaml --output-dir ./output --default-duration LAST_7_DAYS
+# 실행할 대상만 미리 확인
+python3 -m netscout run-targets $CONF --targets ./output/$DAY/02_targets/targets.yaml --output-dir ./output --dry-run
+# 실행
+python3 -m netscout run-targets $CONF --targets ./output/$DAY/02_targets/targets.yaml --output-dir ./output
 ```
 
-## 5. 이미 등록한 Application 제외
+결과: `output/YYYYMMDD/01_top/<장비>_<Interface>_Top50_<기간>_<시각>.xlsx` (`Application_BPS_TopN` 시트)
 
-아무것도 등록하지 않은 순정 NETSCOUT Inventory와 현재 Inventory를 비교해서, 수동 등록된 Application 목록을 만듭니다. 이 단계는 API를 호출하지 않고 Excel만 읽습니다.
+### 3단계. Application별 상세(IP/Port) 조회
+
+**A. Application 하나만 바로 조회**
+
+Top 50 Excel에서 본 Application 이름을 그대로 넣습니다.
 
 ```bash
-python3 -m netscout compare-inventory-apps --pure-inventory ./pure_xlsx/pure_inventory.xlsx --current-inventory ./output/YYYYMMDD/00_inventory/Netscout_Inventory_YYYYMMDD_HHMMSS.xlsx --output ./output/YYYYMMDD/02_targets/manual_registered_apps.csv --yaml-output ./output/YYYYMMDD/02_targets/manual_registered_apps.yaml
+python3 -m netscout detail $CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --application TCP_OTHER --duration LAST_7_DAYS --output-dir ./output
 ```
 
-그 다음 `detail_targets.yaml`에서 이미 수동 등록된 Application을 `enabled: false`로 바꿔 `detail_targets_filtered.yaml`을 만듭니다.
+`--limit`(기본 1000행), `--dedup-ip`(같은 IP 쌍 중복 제거 시트 추가)를 함께 쓸 수 있습니다.
+
+**B. Top 50 결과에서 여러 Application을 골라 조회**
+
+① Top Excel 하나를 Detail 대상 YAML로 바꿉니다. `--detail-top-n`은 상위 몇 개를 넣을지 정합니다.
 
 ```bash
-python3 -m netscout filter-detail-targets --top-yaml ./output/YYYYMMDD/02_targets/detail_targets.yaml --manual-apps-yaml ./output/YYYYMMDD/02_targets/manual_registered_apps.yaml --output ./output/YYYYMMDD/02_targets/detail_targets_filtered.yaml
+python3 -m netscout detail-targets-yaml --top-xlsx ./output/$DAY/01_top/<Top파일>.xlsx --detail-top-n 50
 ```
 
-`TCP_OTHER`, `IP_OTHER`, `UDP_OTHER`, `OTHER`, `UNKNOWN`, `IPV6` 계열은 기본적으로 보호되어 자동 비활성화하지 않습니다. 보호를 끄려면 `--disable-protected`를 추가합니다.
+결과: `output/YYYYMMDD/02_targets/detail_targets.yaml`
 
-이후 Detail Batch와 후보 생성에는 `detail_targets_filtered.yaml`을 사용하는 것을 권장합니다.
+② (선택) 이미 직접 등록한 Application을 빼려면, 순수 Inventory와 현재 Inventory를 비교한 뒤 필터를 적용합니다. API는 호출하지 않습니다.
 
 ```bash
-python3 -m netscout run-detail-targets --config ./config/config.test.yaml --env ./config/.env.local --targets ./output/YYYYMMDD/02_targets/detail_targets_filtered.yaml --output-dir ./output --default-duration LAST_7_DAYS
+python3 -m netscout compare-inventory-apps --pure-inventory ./pure_xlsx/pure_inventory.xlsx --current-inventory ./output/$DAY/00_inventory/<Inventory파일>.xlsx --output ./output/$DAY/02_targets/manual_registered_apps.csv --yaml-output ./output/$DAY/02_targets/manual_registered_apps.yaml
+
+python3 -m netscout filter-detail-targets --top-yaml ./output/$DAY/02_targets/detail_targets.yaml --manual-apps-yaml ./output/$DAY/02_targets/manual_registered_apps.yaml --output ./output/$DAY/02_targets/detail_targets_filtered.yaml
 ```
 
-## 6. 후보 생성
+`TCP_OTHER`, `UDP_OTHER`, `IP_OTHER`, `OTHER`, `UNKNOWN`, `IPV6` 계열은 보호되어 빠지지 않습니다. 보호를 끄려면 `--disable-protected`를 추가합니다.
 
-날짜 폴더 전체를 Application별로 후처리합니다.
+③ YAML을 열어 조회하지 않을 Application은 `enabled: false`로 바꾼 뒤 실행합니다.
 
 ```bash
-python3 -m netscout postprocess --date-root ./output/YYYYMMDD --targets-yaml ./output/YYYYMMDD/02_targets/detail_targets_filtered.yaml
+python3 -m netscout run-detail-targets $CONF --targets ./output/$DAY/02_targets/detail_targets_filtered.yaml --output-dir ./output --default-duration LAST_7_DAYS --dry-run
+python3 -m netscout run-detail-targets $CONF --targets ./output/$DAY/02_targets/detail_targets_filtered.yaml --output-dir ./output --default-duration LAST_7_DAYS
 ```
 
-특정 Application만:
+> 2단계에서 Top Excel이 여러 개 나왔다면 `detail-targets-yaml`을 파일마다 실행해야 합니다. 이때 `--output ./output/$DAY/02_targets/detail_targets_<장비>_<Interface>.yaml`처럼 이름을 다르게 주십시오. 지정하지 않으면 같은 `detail_targets.yaml`을 덮어씁니다. (`pipeline`은 여러 Top 결과를 자동으로 하나로 합칩니다.)
+
+결과: `output/YYYYMMDD/03_detail/<APP>/<장비>_<Interface>_<APP>_Detail_<기간>_<시각>.xlsx`
+
+### 4단계. IP/Port 후보 추출 + Hostname 조회
+
+Hostname은 `config/hostname_lookup.yaml`에 설정한 사내 조회 사이트로 조회합니다. (`config/hostname_lookup.example.yaml`을 복사해 수정)
+
+**A. 날짜 폴더의 Application 전체를 한 번에**
 
 ```bash
-python3 -m netscout postprocess --date-root ./output/YYYYMMDD --targets-yaml ./output/YYYYMMDD/02_targets/detail_targets_filtered.yaml --applications HTTPS,TCP_OTHER
+python3 -m netscout postprocess --date-root ./output/$DAY --targets-yaml ./output/$DAY/02_targets/detail_targets_filtered.yaml --hostname-lookup --hostname-config ./config/hostname_lookup.yaml
 ```
 
-## 7. 후보 생성 + Hostname 조회
-
-Docker lab 또는 고객사 hostname 조회 서버 설정을 `config/hostname_lookup.yaml`에 둔 뒤 실행합니다.
+**B. 특정 Application만**
 
 ```bash
-python3 -m netscout postprocess --date-root ./output/YYYYMMDD --targets-yaml ./output/YYYYMMDD/02_targets/detail_targets_filtered.yaml --applications HTTPS --hostname-lookup --hostname-config ./config/hostname_lookup.yaml
+python3 -m netscout postprocess --date-root ./output/$DAY --applications HTTPS,TCP_OTHER --hostname-lookup --hostname-config ./config/hostname_lookup.yaml
 ```
+
+`--hostname-lookup`을 빼면 후보 추출만 합니다. `--dry-run`을 붙이면 처리할 Application 목록만 보여줍니다.
+
+**C. Detail 폴더 하나 → 후보 → Hostname (3단계 A처럼 하나만 조회한 경우)**
+
+```bash
+python3 -m netscout extract-candidates --detail-root ./output/$DAY/03_detail/TCP_OTHER --output ./output/$DAY/04_candidates/TCP_OTHER/ip_port_candidates.xlsx --yaml-output ./output/$DAY/04_candidates/TCP_OTHER/ip_port_candidates.yaml
+
+python3 -m netscout hostname-lookup --input ./output/$DAY/04_candidates/TCP_OTHER/ip_port_candidates.yaml --config ./config/hostname_lookup.yaml
+```
+
+`hostname-lookup`은 이미 만든 후보 YAML로 Hostname만 다시 조회할 때도 씁니다. `--output`을 생략하면 `05_hostname/<APP>/hostname_lookup.xlsx`에 저장합니다.
 
 결과:
 
 ```text
-output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.xlsx
-output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.yaml
-output/YYYYMMDD/05_hostname/HTTPS/hostname_lookup.xlsx
+output/YYYYMMDD/04_candidates/<APP>/ip_port_candidates.xlsx
+output/YYYYMMDD/04_candidates/<APP>/ip_port_candidates.yaml
+output/YYYYMMDD/05_hostname/<APP>/hostname_lookup.xlsx
 ```
 
-## 8. Hostname 조회만 단독 실행
+### 주의: 같은 날 여러 번 실행할 때
 
-```bash
-python3 -m netscout hostname-lookup --input ./output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.yaml --config ./config/hostname_lookup.yaml
-```
+단계별 명령은 모두 `output/YYYYMMDD/` 한 폴더에 결과를 쌓습니다. 4단계는 `03_detail/<APP>/` 안의 Excel을 **전부** 읽습니다. 그래서 같은 날 같은 Application을 두 번 조회했다면(예: 3단계 A를 실행한 뒤 B로 다시 조회) 두 결과가 후보에 합쳐집니다.
 
-## 9. 단일 Detail 폴더 후보 추출
+- 깨끗하게 다시 하려면 `--output-dir ./output/run2`처럼 다른 출력 폴더를 지정합니다. 그 아래에 새 `YYYYMMDD` 폴더가 생깁니다.
+- `pipeline`은 실행마다 `pipeline_HHMMSS` 폴더를 따로 쓰므로 이 문제가 없습니다.
 
-```bash
-python3 -m netscout extract-candidates --detail-root ./output/YYYYMMDD/03_detail/HTTPS --targets-yaml ./output/YYYYMMDD/02_targets/detail_targets_filtered.yaml --output ./output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.xlsx --yaml-output ./output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.yaml --applications HTTPS
-```
+### 단계별 명령 한눈에 보기
 
-## 권장 운영 순서
+| 명령 | 단계 | NETSCOUT API 호출 |
+|---|---|---|
+| `inventory` | 1 | O (Config API) |
+| `targets-yaml` | 1 | O (Config API) |
+| `top` | 2 | O |
+| `run-targets` | 2 | O |
+| `detail` | 3 | O |
+| `detail-targets-yaml` | 3 | X (Top Excel만 읽음) |
+| `compare-inventory-apps` | 3 | X |
+| `filter-detail-targets` | 3 | X |
+| `run-detail-targets` | 3 | O |
+| `postprocess` | 4 | X (Hostname 조회 사이트만 호출) |
+| `extract-candidates` | 4 | X |
+| `hostname-lookup` | 4 | X (Hostname 조회 사이트만 호출) |
+| `pipeline` | 1~4 전체 | O |
 
-전체를 자동으로 돌릴 때는 `pipeline` 하나로 충분합니다. 대상을 사람이 골라가며 진행할 때는 아래 순서를 따릅니다.
-
-1. `inventory`
-2. `top`
-3. `detail-targets-yaml`
-4. 필요 시 `compare-inventory-apps`
-5. 필요 시 `filter-detail-targets`
-6. 사람이 `detail_targets_filtered.yaml` 검토
-7. `run-detail-targets`
-8. `postprocess`
-9. 필요 시 `hostname-lookup` 또는 `postprocess --hostname-lookup`
+모든 명령은 `--help`로 전체 옵션을 볼 수 있습니다. 예: `python3 -m netscout detail --help`
 
 ## 보안
 
