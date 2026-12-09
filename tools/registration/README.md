@@ -250,6 +250,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | `Row N: Protocol ... does not match ParentApplication ...` | `Protocol`과 부모가 다름 | `Protocol`을 비우거나 부모와 같게 |
 | 계획에 `CHILD parent must be a Well Known App: ...` | CHILD 부모가 SBA·URL 앱 | `부모 목록` 시트의 앱으로 바꾸거나, 그 서버를 SBA로 등록 |
 | `Row N: same name has different settings/ports` | 같은 이름 행의 Port 등이 다름 | 2.3대로 한 행에 Port를 모음 |
+| `Row N: WKA classifies by port only: clear IP (...)` | WKA 행에 IP가 남아 있음 (검토 Excel은 IP가 자동으로 채워짐) | WKA면 IP 칸을 비움. 서버 IP로 분류하려면 SBA 또는 CHILD |
 | `Row N: Unsupported option for <유형>: <칸>` | 그 유형에 없는 칸에 값 | 해당 칸 비움 |
 | `Use the new registration template ...` | `RegistrationType`/`ParentApplication` 열이 없는 예전 양식 | `make_registration.py`로 다시 만듦 |
 | `--base-url must be https://host:port ...` | http, 경로 포함 등 (config의 `base_url`도 같음) | `https://호스트:포트`만 |

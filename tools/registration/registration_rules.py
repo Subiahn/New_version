@@ -80,7 +80,7 @@ def row_fields(d):
     elif mode in ('WKA','CHILD'):
         allowed |= {'Logged','ResponseTime','Session','RecordingType','RecordingSize','Fast','Expected','Degraded','ServiceLevel','Availability','Parameter','ErrorCodeFormat'}
         if mode == 'WKA':
-            if d.get('IP'): raise ValueError('WKA root does not use IP here; use SBA or CHILD')
+            if d.get('IP'): raise ValueError(f"WKA classifies by port only: clear IP ({d['IP']}), or use SBA (server IP + port) or CHILD")
             if not re.fullmatch(r'\d+',d.get('Port','')): raise ValueError('WKA requires one ApplicationPort')
             fields['ApplicationPort'] = ports(d['Port'])
         else:
