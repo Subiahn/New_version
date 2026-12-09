@@ -47,13 +47,13 @@ cp ./output/$(date +%Y%m%d)/00_inventory/pure_inventory.xlsx ./pure_xlsx/pure_in
 python3 -m netscout --version
 python3 -m pytest -q                 # 선택: 자동 테스트 (네트워크 호출 없음)
 
-# 대상만 확인 (Top/Detail/Hostname 조회 안 함)
-python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local --dry-run
-# 전체 실행
-python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local
+CONF="--config ./config/config.test.yaml --env ./config/.env.local"
+python3 -m netscout pipeline $CONF --dry-run                                                 # 1) 대상만 확인
+python3 -m netscout pipeline $CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE"     # 2) Interface 하나
+python3 -m netscout pipeline $CONF                                                           # 3) 전체
 ```
 
-대상을 골라가며 실행하는 방법과 Application 등록은 [운영 가이드 5~6장](OPERATIONS_GUIDE.md#5-방법-b-단계별-실행)을 참고하십시오.
+조회 결과 확인과 Application 등록은 [운영 가이드 4~5장](OPERATIONS_GUIDE.md#4-결과-확인), 단계별 명령은 [부록 A](OPERATIONS_GUIDE.md#10-부록-a-단계별-명령)를 참고하십시오.
 
 ## 5. Ubuntu에서 자주 나는 오류
 

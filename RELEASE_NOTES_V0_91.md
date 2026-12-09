@@ -90,7 +90,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 어디서도 실행되지 않는 코드와, 새 운영 가이드로 대체된 문서를 지웠습니다. 필요하면 Git 기록에서 볼 수 있습니다.
 
 - 코드: 예전 CLI `src/netscout_automation/cli.py`와 그것만 쓰던 모듈(`unified_report`, `tcp_other`, `registration_candidates`, `data_probe`, `raw_inspection`, `exporters`), 호출되지 않던 `token_manager.py`, 중복 Hostname 도구(`tools/lookup_hostname.py`, `tools/hostname_lookup_from_candidates.py`), `tools/hostname_lookup_old.py`, 빈 예약 폴더 `tools/nca/`
-- 문서: v0.87·v0.88·v0.90 설계 노트, v0.90 수동 검증·E2E·파일명 테스트 가이드, v0.90 릴리스 노트·검증 결과, 예전 `V8/README.md`(결과 Excel 설명과 API 흐름은 운영 가이드 12장으로 옮김)
+- 문서: v0.87·v0.88·v0.90 설계 노트, v0.90 수동 검증·E2E·파일명 테스트 가이드, v0.90 릴리스 노트·검증 결과, 예전 `V8/README.md`(결과 Excel 설명과 API 흐름은 운영 가이드 4장과 부록 B로 옮김)
 - 이동·이름 변경: `.env.local.example` → `config/.env.local.example`, `DEPENDENCIES_V0_90.md` → `DEPENDENCIES.md`, `UPGRADE_GUIDE_V087_TO_V090.md` → `UPGRADE_GUIDE_V087_TO_V091.md`
 
 ## 문서

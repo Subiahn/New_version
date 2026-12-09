@@ -78,7 +78,7 @@ v0.90 → v0.91:
 
 ## 5. 업그레이드 후 확인
 
-[운영 가이드 9장](OPERATIONS_GUIDE.md#9-새-환경업그레이드-후-검증)의 순서대로 확인합니다.
+[운영 가이드 7장](OPERATIONS_GUIDE.md#7-검증-순서-새-환경업그레이드-후)의 순서대로 확인합니다.
 
 ```powershell
 cd C:\netscout-automation\netscout-auto_v0.91

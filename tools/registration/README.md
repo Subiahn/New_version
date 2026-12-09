@@ -1,6 +1,6 @@
 # NETSCOUT Application 등록 도구
 
-Hostname 조회 결과를 보고 NETSCOUT에 Application을 등록하는 독립 도구입니다. `python -m netscout`(조회 전용)과 분리되어 있고, 설정 파일(`config.test.yaml`, `.env.local`)도 읽지 않습니다. 운영 절차 전체는 [운영 가이드 6장](../../OPERATIONS_GUIDE.md#6-application-등록)을 참고하십시오.
+Hostname 조회 결과를 보고 NETSCOUT에 Application을 등록하는 독립 도구입니다. `python -m netscout`(조회 전용)과 분리되어 있고, 설정 파일(`config.test.yaml`, `.env.local`)도 읽지 않습니다. 운영 절차 전체는 [운영 가이드 5장](../../OPERATIONS_GUIDE.md#5-application-등록)을 참고하십시오.
 
 ## 구성
 

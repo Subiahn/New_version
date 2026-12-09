@@ -45,7 +45,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 | 문서 | 내용 |
 |---|---|
-| **[운영 가이드](OPERATIONS_GUIDE.md)** | 설정, pipeline, 단계별 실행(1~5단계), 등록, 재개, 오류 대응, 검증 체크리스트 — **운영은 이 문서 기준** |
+| **[운영 가이드](OPERATIONS_GUIDE.md)** | 설정, pipeline, 결과 확인, 등록, 재실행, 검증 순서, 오류 대응, 단계별 명령(부록) — **운영은 이 문서 기준** |
 | [Ubuntu 가이드](README_UBUNTU.md) / [Windows 가이드](README_WINDOWS.md) | 설치와 OS별 준비, 첫 실행 |
 | [tools 가이드](tools/README.md) | `tools/` 스크립트를 직접 실행할 때의 옵션과 입출력 |
 | [등록 도구](tools/registration/README.md) | 등록 Excel 규칙, 계획 판정, 적용 결과 |

@@ -54,30 +54,24 @@ PowerShell은 `$CONF`를 문자열 하나로 넘기기 때문에 배열로 정�
 python -m netscout --version
 python -m pytest -q                  # 선택: 자동 테스트 (네트워크 호출 없음)
 
-python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local --dry-run
-python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local
-```
-
-단계별 실행 예 (Device/Interface 하나):
-
-```powershell
 $CONF = @("--config", ".\config\config.test.yaml", "--env", ".\config\.env.local")
-$DAY = Get-Date -Format yyyyMMdd
-python -m netscout top @CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --duration LAST_7_DAYS --top-n 50 --output-dir .\output
-python -m netscout detail @CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --application TCP_OTHER --duration LAST_7_DAYS --output-dir .\output
-python -m netscout extract-candidates --detail-root .\output\$DAY\03_detail\TCP_OTHER --output .\output\$DAY\04_candidates\TCP_OTHER\ip_port_candidates.xlsx --yaml-output .\output\$DAY\04_candidates\TCP_OTHER\ip_port_candidates.yaml
-python -m netscout hostname-lookup --input .\output\$DAY\04_candidates\TCP_OTHER\ip_port_candidates.yaml --config .\config\hostname_lookup.yaml
+$DAY  = Get-Date -Format yyyyMMdd
+
+python -m netscout pipeline @CONF --dry-run                                                  # 1) 대상만 확인
+python -m netscout pipeline @CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE"      # 2) Interface 하나
+python -m netscout pipeline @CONF                                                            # 3) 전체
+$RUN = (Get-ChildItem .\output\$DAY -Directory -Filter run_* | Sort-Object Name | Select-Object -Last 1).FullName
 ```
 
-등록 (계획 확인 → 승인 후 `--apply`):
+등록 (검토 Excel → 승인본 저장 → 계획 확인 → 승인 후 `--apply`):
 
 ```powershell
-python .\tools\registration\make_registration.py --input .\output\$DAY\05_hostname\TCP_OTHER\hostname_lookup.xlsx --output .\output\$DAY\05_hostname\TCP_OTHER\registration_review.xlsx
+python .\tools\registration\make_registration.py --input "$RUN\_by_app\TCP_OTHER\hostname.xlsx" --output ".\validation_runs\registration_review_$DAY.xlsx"
 $env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"
-python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
+python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
 ```
 
-전체 절차는 [운영 가이드 5~6장](OPERATIONS_GUIDE.md#5-방법-b-단계별-실행)을 참고하십시오.
+조회 결과 확인과 Application 등록은 [운영 가이드 4~5장](OPERATIONS_GUIDE.md#4-결과-확인), 단계별 명령은 [부록 A](OPERATIONS_GUIDE.md#10-부록-a-단계별-명령)를 참고하십시오.
 
 ## 6. Windows에서 자주 나는 오류
 
