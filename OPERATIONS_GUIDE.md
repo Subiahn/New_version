@@ -266,105 +266,82 @@ Get-Content "$RUN\pipeline_summary.yaml"
 
 ## 5. Application 등록
 
-Hostname 결과를 보고 NETSCOUT에 Application을 등록합니다. 등록은 `python -m netscout`과 분리된 도구이고, 사람이 승인한 행만 적용됩니다. 규칙 상세는 [`tools/registration/README.md`](tools/registration/README.md)를 참고하십시오.
+Hostname 결과를 보고 NETSCOUT에 Application을 등록합니다. 사람이 Excel에서 승인한 행만, 계획을 확인한 뒤 `--apply` + `SYNC` 입력으로 적용됩니다. 유형 고르기·입력 규칙·오류 상세는 [등록 도구 README](tools/registration/README.md)에 있습니다.
 
 ```text
-hostname.xlsx ─▶ 5.1 검토 Excel ─▶ 5.2 사람이 입력·승인본 저장 ─▶ 5.3 계획 확인(GET만) ─▶ 5.4 적용(--apply + SYNC) ─▶ 5.5 재확인
+hostname.xlsx ─▶ 5.1 검토 Excel ─▶ 5.2 입력·승인본 저장 ─▶ 5.3 계획 확인(GET만) ─▶ 5.4 적용(--apply + SYNC) ─▶ 5.5 재확인·정리
 ```
 
 ### 5.1 등록 검토 Excel 만들기 (API 호출 없음)
 
 ```bash
-# run 폴더의 모든 Application을 검토 Excel 하나로 (권장)
 python3 ./tools/registration/make_registration.py --run-dir $RUN
-
-# Application 하나만
-python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER/hostname.xlsx
 ```
 
-- `--run-dir`는 `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx` 하나를 골라 모두 합칩니다. 6.2처럼 Hostname을 다시 조회한 파일이 있으면 그 파일을 씁니다. 어떤 파일을 읽었는지 Application별 행 수와 함께 출력합니다.
-- 하나로 모으면 승인본·계획 확인·적용을 한 번씩만 하면 되고, 서로 다른 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다.
-- Hostname을 찾은 행만 옮기고, **같은 IP:Port는 한 행으로 합쳐** `관측 Application`에 `HTTP, HTTPS`처럼 함께 적습니다. IP만 같고 Port가 다르면 합치지 않습니다.
-- 앞쪽은 입력 칸(노란색), 그 옆은 `Hostname`·`관측 Application`·`Review`(확인할 점만), 선택 칸과 출처 칸은 접혀 있습니다. `안내` 시트에 유형별 입력 방법이 있습니다. 구성 상세는 [등록 도구 README](tools/registration/README.md#1-등록-검토-excel-만들기-api-호출-없음).
-- 모든 행은 `Register = N`으로 시작하고, Application 이름은 자동으로 만들지 않습니다.
-- 같은 이름의 파일이 있으면 덮어쓰지 않고 멈춥니다(사람이 고친 내용 보호). 새 이름을 줍니다.
-- 선택 행이 모두 같은 프로토콜이면 `--protocol TCP`로 미리 채울 수 있습니다. 입력 파일에 해당 시트가 여러 개면 `--sheet`로 지정합니다.
-- 결과 파일 이름에는 Device·Interface·Application이 자동으로 붙고, run 폴더에 저장됩니다.
+- run 폴더의 모든 Application(`_by_app/<APP>/`의 가장 최근 `hostname*.xlsx`)을 **검토 Excel 하나**로 모아 run 폴더에 저장합니다. 이름에는 Device·Interface·Application이 붙습니다(예: `registration_review_DEV1_if1_HTTPS.xlsx`, `registration_review_MULTI_35if_120apps.xlsx`).
+- 하나로 모으면 승인·계획·적용을 한 번씩만 하면 되고, Application 사이에 겹치는 IP도 계획에서 잡힙니다. Application 하나만 하려면 `--input $RUN/_by_app/<APP>/hostname.xlsx`.
+- Hostname을 찾은 행만 옮기고, 같은 IP:Port는 한 행으로 합쳐 `관측 Application`에 함께 적습니다.
+- 앞쪽 노란 칸이 입력 칸입니다. `부모 목록` 시트(CHILD 부모 후보)와 `안내` 시트가 같이 들어갑니다. 구성 상세는 [README 3장](tools/registration/README.md#3-검토-excel-만들기).
 
-  | 경우 | 파일 이름 예 |
-  | ---- | ------------ |
-  | Interface 하나, Application 하나 | `registration_review_DEV1_if1_HTTPS.xlsx` |
-  | Interface 하나, Application 여러 개 | `registration_review_DEV1_if1_12apps.xlsx` |
-  | Interface 여러 개 (전체 실행) | `registration_review_MULTI_35if_120apps.xlsx` |
+### 5.2 Excel 입력과 승인본 저장
 
-  Interface는 Detail을 실제로 조회한 Device/Interface 기준입니다(`detail_targets.yaml`). 같은 이름이 있으면 `_2`, `_3`을 붙여 기존 파일을 덮어쓰지 않습니다. 다른 이름·위치를 원하면 `--output`을 줍니다(이때는 같은 파일이 있으면 멈춤).
+**원칙: 서버 IP 하나는 Application 하나에만 넣을 수 있습니다**(Config API 문서상 SBA 서버 주소는 전체 앱에서 유일). 서버마다 어느 앱에 넣을지 하나만 정하고 유형을 고릅니다.
 
-### 5.2 Excel 검토 후 직접 입력
+| 하고 싶은 것 | RegistrationType | ParentApplication | IP | Port |
+| ------------ | ---------------- | ----------------- | -- | ---- |
+| 이 서버의 이 포트(들)를 앱으로 (대부분) | `SBA` | `TCP`·`UDP`·`SCTP` | 서버 IP | `8443` 또는 `80,8443` |
+| 기존 앱(HTTP 등) 트래픽 중 이 서버 것만 따로 | `CHILD` | Well Known App (`부모 목록` 시트) | 서버 IP | 비움 또는 추가 포트 |
+| 어느 서버든 이 전용 포트면 이 앱 | `WKA` | `TCP`·`UDP`·`SCTP` | **비움** | 1개 (다른 앱이 안 쓰는 포트) |
+| URL로 구분 | `URL` | `HTTP`·`HTTPS` | 선택 | 비움 (`URLAddress` 입력) |
 
-등록할 행마다 아래 칸을 채웁니다. `Register=Y`인데 비어 있는 필수 칸은 빨간색으로 보이고, `Review` 칸에 확인할 점이 적혀 있습니다. 필수 칸만 남기고 나머지 열은 지워도 되지만, 새 열을 만들어 값을 넣으면 오류가 납니다.
+- 등록할 행은 `Register=Y`, `ApplicationName`(최대 32자), 유형, 부모를 채웁니다. `Protocol`은 비워도 됩니다. 빈 필수 칸은 빨간색으로 보입니다.
+- 같은 이름의 행은 IP만 합쳐 Application 하나가 됩니다. **Port 등 나머지 칸은 같아야** 하므로, 서버마다 포트가 다르면 이름을 나눕니다.
+- 등록하지 않을 행은 `N`으로 둡니다. Port `0`은 실제 포트로 고칩니다.
+- 검토본은 그대로 두고 **다른 이름으로 저장**합니다: `./validation_runs/registration_approved_YYYYMMDD.xlsx`
 
-| 칸 | 입력 값 |
-| -- | ------- |
-| `Register` | 등록할 행은 `Y`, 나머지는 `N` |
-| `ApplicationName` | 최대 32자, 특수문자 일부 불가, 기존 이름과 중복 금지 |
-| `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래), `URL` |
-| `ParentApplication` | SBA/WKA는 `TCP`·`UDP`·`SCTP`, CHILD는 NETSCOUT에 있는 Well Known App(예: `HTTPS`, `FTP`. `부모 목록` 시트에서 선택), URL은 `HTTP`·`HTTPS` |
-| `Protocol` | 비워도 됨. 비우면 부모 값을 쓰고, 넣으면 부모와 같아야 함 |
-| `IP`, `Port` | SBA는 IP(또는 CIDR)와 Port 둘 다, WKA는 Port만(IP 비움), CHILD는 IP 필수·Port 선택, URL은 `URLAddress` 입력·Port 비움 ([유형별 상세](tools/registration/README.md#22-유형별-입력)). Port `0`은 실제 포트로 고침 |
-
-- 같은 `ApplicationName`의 행들은 하나의 Application으로 합쳐집니다. IP만 합쳐지고 Port 등 나머지 칸은 같아야 하므로, 포트가 여러 개면 한 행에 `443,8443`처럼 적습니다.
-- 검토본은 그대로 두고 **승인본을 새 이름으로 저장**합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx` (`validation_runs/` 폴더가 없으면 만듭니다)
+예시와 하면 안 되는 구성은 [README 2장](tools/registration/README.md#2-유형-고르기), 칸별 규칙은 [README 4장](tools/registration/README.md#4-excel-입력-규칙)에 있습니다.
 
 ### 5.3 계획 확인 (NETSCOUT에 GET만)
-
-조회와 같은 설정 파일을 씁니다. `--config`를 주면 서버(`netscout.base_url`)와 인증서 설정(`verify_ssl`, 등록 도구 전용 `ca_file`)을 읽고, 계정은 `config/.env.local`에서 읽습니다.
 
 ```bash
 python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --config ./config/config.test.yaml
 ```
 
 ```powershell
-python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" --config .\config\config.test.yaml
+python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" @CONF
 ```
 
-- 실행하면 맨 위에 쓰는 서버·계정·인증서 설정이 한 줄로 나옵니다. 운영 서버인지 테스트 서버인지 여기서 확인합니다.
-- **조회 계정에 등록 권한이 없으면** `config/.env.local`에 `NETSCOUT_SYNC_USERNAME`, `NETSCOUT_SYNC_PASSWORD`를 추가합니다. 등록 도구는 이 계정을 먼저 씁니다. 비밀번호를 파일에 두기 싫으면 `NETSCOUT_SYNC_PASSWORD` 줄을 빼면 실행할 때 입력받습니다.
-- 인증서: 사내 CA 파일이 있으면 config에 `ca_file: "./internal-ca.pem"`을 넣거나 `--ca-file`을 줍니다. `verify_ssl: false`인 테스트 서버는 검증 없이 접속합니다.
-- 예전처럼 `--base-url`, `--username`, `--ca-file`/`--insecure`로 직접 줘도 되고, 주면 config보다 우선합니다. 상세는 [등록 도구 README 3장](tools/registration/README.md#3-계획-확인-netscout에-get만).
+1. Excel을 먼저 검사합니다. 파일이 없거나 입력 오류면 `Input file not found` / `Row N: ...`으로 멈춥니다.
+2. 쓰는 서버·계정·인증서가 한 줄로 나옵니다. **운영 서버인지 테스트 서버인지 여기서 확인합니다.**
+3. 판정을 보여주고 `results/sync_*/plan.json`에 저장합니다. 아무것도 쓰지 않습니다.
 
 | 판정 | 의미 |
 | ---- | ---- |
 | `CREATE` | 새로 만듦 |
-| `MATCHED` | 이미 같음. 아무것도 하지 않음 |
-| `ADD_IP` / `ADD_PORT` | 기존 Application에 IP나 Port를 추가 (기존 값은 유지) |
-| `CONFLICT` | 자동 적용 불가: 다른 앱과 IP 겹침(같은 Excel 안 포함), 부모 Application 없음, CHILD 부모가 Well Known App이 아님, URL 중복, 유형·부모 불일치 |
+| `MATCHED` | 이미 같음 |
+| `ADD_IP` / `ADD_PORT` | 기존 Application에 IP나 Port 추가 (기존 값 유지) |
+| `CONFLICT` | 자동 적용 불가: IP가 다른 앱과 겹침(같은 Excel 안 포함), 부모 없음, CHILD 부모가 Well Known App이 아님, URL 중복, 유형·부모 불일치 |
 
-계획은 `results/sync_YYYYMMDD_HHMMSS_*/plan.json`에 저장됩니다. `CONFLICT`가 있으면 메시지를 보고 Excel을 고친 뒤 다시 확인합니다.
+- 서버·인증서는 config의 `netscout.base_url`, `verify_ssl`, 등록 도구 전용 `ca_file`을 씁니다. 계정은 `config/.env.local`에서 읽습니다.
+- **조회 계정에 등록 권한이 없으면** `config/.env.local`에 `NETSCOUT_SYNC_USERNAME`, `NETSCOUT_SYNC_PASSWORD`를 추가합니다(비밀번호 줄을 빼면 실행할 때 입력). 상세는 [README 5.1](tools/registration/README.md#51-서버계정-설정).
 
 ### 5.4 승인 후 적용
 
-계획에 `CONFLICT`가 없고 예상한 판정만 있을 때 진행합니다. `CONFLICT`가 하나라도 있으면 `--apply`는 아무것도 바꾸지 않습니다.
+계획에 `CONFLICT`가 없고 예상한 판정만 있을 때, 같은 명령에 `--apply`를 붙입니다.
 
 ```bash
 python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --config ./config/config.test.yaml --apply
 ```
 
-계획을 다시 보여준 뒤 `SYNC`를 정확히 입력해야 적용합니다. 적용한 항목마다 다시 GET으로 확인하고 결과를 `results/sync_*/results.json`에 남깁니다.
+- 계획을 실행 시점 상태로 **다시 만들어** 보여준 뒤, `SYNC`를 정확히 입력해야 적용합니다. `CONFLICT`가 하나라도 있으면 아무것도 바꾸지 않습니다.
+- 항목마다 다시 GET으로 확인합니다. 결과는 `results/sync_*/results.json`(`VERIFIED` / `FAILED` / `WRITTEN_NOT_VERIFIED` / `NOT_ATTEMPTED`)과 보낸 XML(`0001_CREATE.xml` 등)에 남습니다.
+- 중간에 실패하면 그 자리에서 멈추고, 이미 적용한 앞 항목은 되돌리지 않습니다. 실패 응답은 `last_http_error.txt`에 있습니다.
 
-| 결과 상태 | 의미 |
-| --------- | ---- |
-| `VERIFIED` | 적용 후 확인 완료 |
-| `FAILED` | 요청 실패 (반영 안 됨) |
-| `WRITTEN_NOT_VERIFIED` | 요청은 성공했지만 재조회 확인 실패. NETSCOUT 화면에서 직접 확인 |
-| `NOT_ATTEMPTED` | 앞 항목 실패로 시도하지 않음 |
-
-- 중간에 실패하면 그 자리에서 멈추고, 이미 적용한 앞 항목은 되돌리지 않습니다.
-- Application 삭제나 기존 IP/Port 제거는 하지 않습니다. 필요하면 NETSCOUT 화면이나 승인된 운영 절차로 처리합니다.
-
-### 5.5 적용 후 확인
+### 5.5 적용 후 확인과 정리
 
 1. 같은 승인본으로 5.3을 다시 실행해 전부 `MATCHED`(변경 0건)인지 확인합니다.
-2. 다음 `pipeline`부터 새로 등록한 Application은 `수동등록`으로 표시되어 Detail에서 빠집니다.
+2. NETSCOUT 화면에서 유형·부모·IP·Port가 의도대로인지 봅니다.
+3. 새로 등록한 Application은 다음 `pipeline`부터 `수동등록`으로 표시되어 Detail에서 빠집니다. **시험으로 만든 앱은 화면에서 삭제합니다**(등록 도구는 삭제하지 않음).
 
 ## 6. 운영 중 자주 하는 작업
 
