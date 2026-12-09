@@ -276,13 +276,20 @@ hostname.xlsx ─▶ 5.1 검토 Excel ─▶ 5.2 사람이 입력·승인본 저
 
 ```bash
 mkdir -p ./validation_runs
-python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_$DAY.xlsx
+# run 폴더의 모든 Application을 검토 Excel 하나로 (권장)
+python3 ./tools/registration/make_registration.py --run-dir $RUN --output ./validation_runs/registration_review_$DAY.xlsx
+
+# Application 하나만
+python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_TCP_OTHER_$DAY.xlsx
 ```
 
+- `--run-dir`는 `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx` 하나를 골라 모두 합칩니다. 6.2처럼 Hostname을 다시 조회한 파일이 있으면 그 파일을 씁니다. 어떤 파일을 읽었는지 Application별 행 수와 함께 출력합니다.
+- 하나로 모으면 승인본·계획 확인·적용을 한 번씩만 하면 되고, 서로 다른 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다. 행이 많으면 `Application` 열로 필터해서 봅니다.
 - Hostname을 찾은 행만 `Registration` 시트로 옮깁니다.
 - 모든 행은 `Register = N`으로 시작하고, Application 이름은 자동으로 만들지 않습니다.
 - 같은 이름의 파일이 있으면 덮어쓰지 않고 멈춥니다(사람이 고친 내용 보호). 새 이름을 줍니다.
 - 선택 행이 모두 같은 프로토콜이면 `--protocol TCP`로 미리 채울 수 있습니다. 입력 파일에 해당 시트가 여러 개면 `--sheet`로 지정합니다.
+- `--output`을 생략하면 `--run-dir`는 `<run 폴더>/registration_review.xlsx`, `--input`은 현재 폴더의 `registration.xlsx`에 저장합니다.
 
 ### 5.2 Excel 검토 후 직접 입력
 
@@ -370,7 +377,7 @@ Detail이 많아 시간이 오래 걸리면 `--detail-top-n 20`처럼 범위를 
 python3 -m netscout hostname-lookup --input $RUN/_by_app/TCP_OTHER/candidates.yaml --config ./config/hostname_lookup.yaml --output $RUN/_by_app/TCP_OTHER/hostname_rerun.xlsx
 ```
 
-`--output`을 꼭 주십시오. 생략하면 입력 옆에 `hostname_lookup_<시각>.xlsx`로 저장됩니다.
+`--output`을 꼭 주십시오. 생략하면 입력 옆에 `hostname_lookup_<시각>.xlsx`로 저장됩니다. 파일 이름이 `hostname`으로 시작하면 5.1의 `--run-dir`가 Application별로 가장 최근 파일을 골라 씁니다.
 
 ### 6.3 순수 Inventory 교체
 
@@ -398,7 +405,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest                        # 처음 한 번
-python3 -m pytest -q                                 # 75 passed, 4 subtests passed
+python3 -m pytest -q                                 # 79 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools    # 출력 없으면 정상
 python3 -m netscout --version                        # netscout-auto v0.91
 python3 -m netscout pipeline --help                  # --device, --interface가 보임
@@ -596,7 +603,7 @@ python3 -m netscout hostname-lookup --input ./output/$DAY/04_candidates/TCP_OTHE
 
 - `postprocess`에서 `--hostname-lookup`을 빼면 후보 추출만 합니다. `--dry-run`은 처리할 Application 목록만 보여줍니다. `--include-disabled`면 YAML의 비활성 항목도 처리합니다.
 - `hostname-lookup`은 입력이 `04_candidates/<APP>/` 아래면 `05_hostname/<APP>/hostname_lookup.xlsx`에 저장합니다.
-- 등록은 5장과 같고, 5.1의 `--input`에 `05_hostname/<APP>/hostname_lookup.xlsx`를 줍니다.
+- 등록은 5장과 같습니다. 5.1의 `--run-dir`에 날짜 폴더(`./output/$DAY`)를 주면 `05_hostname/<APP>/hostname_lookup*.xlsx`를 모두 모으고, Application 하나는 `--input`에 그 파일을 줍니다.
 
 ## 11. 부록 B. 명령 목록과 API
 
@@ -617,7 +624,7 @@ python3 -m netscout hostname-lookup --input ./output/$DAY/04_candidates/TCP_OTHE
 | `extract-candidates` | 10.4 | 없음 | Detail 폴더 하나 → IP/Port 후보 |
 | `postprocess` | 10.4 | 없음 (`--hostname-lookup` 시 조회 사이트) | 날짜 폴더의 Application별 후보 (+ Hostname) |
 | `hostname-lookup` | 6.2, 10.4 | 없음 (조회 사이트만) | 후보 YAML → Hostname Excel |
-| `tools/registration/make_registration.py` | 5.1 | 없음 | Hostname Excel → 등록 검토 Excel |
+| `tools/registration/make_registration.py` | 5.1 | 없음 | Hostname Excel(하나 또는 run 폴더 전체) → 등록 검토 Excel |
 | `tools/registration/netscout_sync.py` | 5.3, 5.4 | 조회 (`--apply` 시 등록) | 계획 확인 / 승인 후 적용 |
 
 | 단계 | NETSCOUT API |

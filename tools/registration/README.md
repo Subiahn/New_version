@@ -16,7 +16,7 @@ hostname.xlsx ─▶ ① make_registration.py ─▶ ② 사람이 입력 후 �
 
 | 파일 | 역할 |
 | ---- | ---- |
-| `make_registration.py` | Hostname Excel → 검토용 등록 Excel. API 호출 없음 |
+| `make_registration.py` | Hostname Excel(하나 또는 run 폴더 전체) → 검토용 등록 Excel. API 호출 없음 |
 | `netscout_sync.py` | 현재 Application을 GET으로 조회해 계획을 만들고, `--apply`면 적용 |
 | `registration_rules.py` | 입력값 검증, 같은 이름 행 합치기, XML 생성 |
 | `sync_planner.py` | `CREATE` / `MATCHED` / `ADD_IP` / `ADD_PORT` / `CONFLICT` 판정 |
@@ -27,23 +27,37 @@ hostname.xlsx ─▶ ① make_registration.py ─▶ ② 사람이 입력 후 �
 
 ```bash
 mkdir -p ./validation_runs
-python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_HHMMSS/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_YYYYMMDD.xlsx
+
+# run 폴더의 모든 Application을 검토 Excel 하나로 (권장)
+python3 ./tools/registration/make_registration.py --run-dir ./output/YYYYMMDD/run_HHMMSS --output ./validation_runs/registration_review_YYYYMMDD.xlsx
+
+# Hostname 결과 파일 하나만
+python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_HHMMSS/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_TCP_OTHER_YYYYMMDD.xlsx
 ```
 
-단계별 명령으로 조회했다면 `--input`에 `./output/YYYYMMDD/05_hostname/<APP>/hostname_lookup.xlsx`를 줍니다.
+실행 예 (`--run-dir`):
+
+```text
+    1 rows  output/20261209/run_234118/_by_app/HTTPS/hostname.xlsx
+    1 rows  output/20261209/run_234118/_by_app/TCP_OTHER/hostname_rerun.xlsx
+Total 2 rows (skipped_no_hostname=7) -> validation_runs/registration_review_20261209.xlsx
+```
 
 | 옵션 | 설명 |
 | ---- | ---- |
-| `--input` | (필수) Hostname 결과 Excel. 1행에 `IP`, `Port`, `Hostname` 열이 있는 시트를 찾음 |
-| `--output` | 결과 파일. 생략하면 현재 폴더의 `registration.xlsx`. **이미 있으면 덮어쓰지 않고 멈춤** |
-| `--sheet` | 위 조건을 만족하는 시트가 여러 개일 때 지정 |
+| `--run-dir` | run 폴더. `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx` 하나를 골라 모두 합침. 단계별 명령의 날짜 폴더(`output/YYYYMMDD`)를 주면 `05_hostname/<APP>/hostname_lookup*.xlsx`를 모음 |
+| `--input` | Hostname 결과 Excel 하나. 1행에 `IP`, `Port`, `Hostname` 열이 있는 시트를 찾음. `--run-dir`와 둘 중 하나만 |
+| `--output` | 결과 파일. 생략하면 `--run-dir`는 `<run 폴더>/registration_review.xlsx`, `--input`은 현재 폴더의 `registration.xlsx`. **이미 있으면 덮어쓰지 않고 멈춤** |
+| `--sheet` | 위 조건을 만족하는 시트가 여러 개일 때 지정 (`--run-dir`면 모든 파일에 적용) |
 | `--protocol TCP` / `UDP` | 옮겨지는 행이 **모두** 같은 프로토콜일 때만 `Protocol` 칸을 미리 채움 |
 
 동작:
 
-- Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. Hostname이 비었거나 `not found`, `-` 등인 행은 건너뜁니다.
+- `--run-dir`를 권합니다. 승인본·계획 확인·적용을 한 번씩만 하면 되고, 서로 다른 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다. 파일을 나누면 파일끼리는 비교하지 않습니다.
+- Application 폴더에 Hostname을 다시 조회한 파일(예: `hostname_rerun.xlsx`)이 있으면 수정 시각이 가장 최근인 파일 하나만 씁니다.
+- Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. Hostname이 비었거나 `not found`, `-` 등인 행은 건너뜁니다. 행은 Application 이름순으로 모입니다.
 - 모든 행은 `Register = N`으로 시작하고, `ApplicationName`, `RegistrationType`, `ParentApplication`은 비워 둡니다(자동으로 만들지 않음).
-- 오른쪽의 `Application`, `Hostname`, `Found`, `Site`, `Source URL`, `Error`, `Source Sheet`, `Source Row`는 참고용이고, `Review` 칸에 확인할 내용이 적힙니다.
+- 오른쪽의 `Application`, `Hostname`, `Found`, `Site`, `Source URL`, `Error`, `Source Sheet`(`--run-dir`면 `<APP>/<파일>:<시트>`), `Source Row`는 참고용이고, `Review` 칸에 확인할 내용(Protocol 미입력, Port 0 등)이 적힙니다. 행이 많으면 `Application` 열로 필터해서 봅니다.
 - `Register`, `RegistrationType`, `Protocol` 칸은 목록에서 고를 수 있고, 직접 입력할 주요 칸은 노란색으로 표시됩니다.
 - 입력 Excel에 수식이 있으면 멈춥니다. 값으로 저장한 파일을 씁니다.
 
@@ -174,6 +188,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | ------ | ---- | ---- |
 | `Output already exists; use a new path ...` | 검토 Excel 이름이 이미 있음 | 새 `--output` 이름 |
 | `Specify --sheet; eligible sheets: ...` | `IP`/`Port`/`Hostname` 시트가 여러 개 | `--sheet` 지정 |
+| `No hostname Excel under ...` / `Run folder not found` | `--run-dir` 경로 오류, 또는 `--skip-hostname`으로 실행한 run | run 폴더 경로 확인. Hostname 결과가 없으면 6.2(운영 가이드)대로 먼저 조회 |
 | `Row N: Invalid ApplicationName ...` | 빈 이름, 32자 초과, 금지 문자 | 2.1대로 수정 |
 | `Row N: Port must be 1-65535` / `Invalid port list/range` | Port `0` 또는 형식 오류 | 실제 포트로 수정 |
 | `Row N: This prototype requires matching TCP/UDP/SCTP ParentApplication and Protocol` | SBA/WKA의 부모와 Protocol이 다름 | 같은 값으로 |
@@ -187,6 +202,6 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 ## 테스트
 
 ```bash
-python3 -m pytest -q tools/registration          # 41 passed, 4 subtests passed
+python3 -m pytest -q tools/registration          # 45 passed, 4 subtests passed
 python3 -m compileall -q ./tools/registration
 ```
