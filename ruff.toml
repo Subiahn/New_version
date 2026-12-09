@@ -1,5 +1,5 @@
-# 배포용 vendor 패키지와 이전 버전 코드는 검사하지 않는다.
-extend-exclude = ["vendor", "legacy"]
+# 배포용 vendor 패키지는 검사하지 않는다.
+extend-exclude = ["vendor"]
 line-length = 140
 
 [lint]

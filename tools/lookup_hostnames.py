@@ -1,8 +1,8 @@
 """IP/Port 후보 YAML을 기반으로 내부 Hostname 조회 및 Excel 보고서를 생성한다.
 
 사용 예:
-  python tools/lookup_hostnames.py --input output/ip_port_candidates.yaml
-  python tools/lookup_hostnames.py --input output/ip_port_candidates.yaml --config config/hostname_lookup.yaml
+  python -m netscout hostname-lookup --input output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.yaml --config config/hostname_lookup.yaml
+  python tools/lookup_hostnames.py --input output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.yaml --config config/hostname_lookup.yaml
 
 설정 YAML 예:
   timeout: 10
@@ -296,7 +296,7 @@ def write_excel(candidates: list[dict[str, str]], lookup_cache: dict[str, dict[s
 
 
 def default_output_path(input_path: Path) -> Path:
-    """v0.86 후보 폴더 구조면 05_hostname/<app>/hostname_lookup.xlsx에 저장한다."""
+    """입력이 04_candidates/<APP>/ 아래면 05_hostname/<APP>/hostname_lookup.xlsx에 저장한다."""
     parent = input_path.parent
     if parent.parent.name == "04_candidates":
         return parent.parent.parent / "05_hostname" / parent.name / "hostname_lookup.xlsx"
@@ -308,7 +308,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='YAML IP/Port 후보 → Hostname 조회 → Excel')
     parser.add_argument('--input', default='output/ip_port_candidates.yaml', help='후보 YAML 경로')
     parser.add_argument('--config', default='config/hostname_lookup.yaml', help='사이트 설정 YAML 경로')
-    parser.add_argument('--output', help='결과 XLSX 경로 (기본: v0.86 구조면 05_hostname/<app>/hostname_lookup.xlsx)')
+    parser.add_argument('--output', help='결과 XLSX 경로 (기본: 입력이 04_candidates/<APP>/ 아래면 05_hostname/<APP>/hostname_lookup.xlsx, 아니면 입력 옆에 hostname_lookup_<시각>.xlsx)')
     args = parser.parse_args()
     input_path = Path(args.input)
     config_path = Path(args.config)

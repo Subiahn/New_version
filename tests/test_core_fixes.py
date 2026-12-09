@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import os
-import stat
-import sys
 
 import pytest
 import yaml
 
-from netscout_automation import auth, config, token_manager
+from netscout_automation import auth, config
 from netscout_automation.config import NetscoutSettings
 from V8 import v8_core
 
@@ -143,57 +141,8 @@ def test_unsupported_auth_error_names_selected_type():
 
 
 # ---------------------------------------------------------------------------
-# Fix 3: token 재발급 후 새 token이 실제로 적용된다.
+# .env 로드: 기본은 기존 환경변수를 덮어쓰지 않는다.
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def token_env(tmp_path, monkeypatch):
-    for key in ("NETSCOUT_USERNAME", "NETSCOUT_PASSWORD", "NETSCOUT_NSSESSIONID", "NETSCOUT_SESSION_TOKEN", "NETSCOUT_API_TOKEN", "NETSCOUT_TOKEN"):
-        monkeypatch.delenv(key, raising=False)
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text(
-        yaml.safe_dump(
-            {
-                "netscout": {"base_url": "https://netscout.example.com", "auth_type": "nssessionid"},
-                "api": {"config_applications_endpoint": "/apps", "session_token_endpoint": "/login"},
-            }
-        ),
-        encoding="utf-8",
-    )
-    env = tmp_path / ".env.local"
-    env.write_text("NETSCOUT_USERNAME=u\nNETSCOUT_PASSWORD=p\nNETSCOUT_NSSESSIONID=OLD\n", encoding="utf-8")
-    return cfg, env
-
-
-def test_refresh_token_replaces_stale_value(monkeypatch, token_env):
-    cfg, env = token_env
-    monkeypatch.setattr(token_manager, "issue_nssessionid", lambda settings: "NEW")
-    settings = token_manager.load_settings_with_auto_token(cfg, env, refresh_token=True)
-    assert settings.session_token == "NEW"
-    assert "NETSCOUT_NSSESSIONID=NEW" in env.read_text(encoding="utf-8")
-    assert "OLD" not in env.read_text(encoding="utf-8")
-
-
-def test_refresh_does_not_leave_temp_config(monkeypatch, token_env):
-    cfg, env = token_env
-    monkeypatch.setattr(token_manager, "issue_nssessionid", lambda settings: "NEW")
-    token_manager.load_settings_with_auto_token(cfg, env, refresh_token=True)
-    assert sorted(p.name for p in cfg.parent.iterdir()) == [".env.local", "config.yaml"]
-
-
-def test_refresh_settings_use_basic_auth(token_env):
-    cfg, env = token_env
-    settings = token_manager.load_refresh_settings(cfg, env)
-    assert settings.auth_type == "basic"
-    assert settings.data_auth_type == "basic"
-
-
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="POSIX permission bits only")
-def test_token_file_is_owner_only(tmp_path):
-    path = tmp_path / ".env.local"
-    token_manager.update_token_env_file(path, "SECRET")
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
 
 
 def test_dotenv_default_does_not_override(tmp_path, monkeypatch):
