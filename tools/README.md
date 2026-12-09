@@ -13,7 +13,7 @@
 | `lookup_hostnames.py` | `hostname-lookup` | 사내 Hostname 조회 사이트 | 후보 YAML의 IP → Hostname Excel |
 | `registration/` | (독립 도구) | NETSCOUT (계획: 조회, `--apply`: 등록) | [등록 도구 문서](registration/README.md) |
 
-`YYYYMMDD`는 실행 날짜 폴더입니다. `pipeline`으로 만든 결과는 `output/YYYYMMDD/pipeline_HHMMSS/` 아래에 같은 구조로 있습니다.
+`YYYYMMDD`는 실행 날짜 폴더입니다. 아래 경로는 단계별 명령의 구조입니다. `pipeline`은 `output/YYYYMMDD/run_HHMMSS/` 아래에 Interface별·Application별 구조로 저장합니다([운영 가이드 3장](../OPERATIONS_GUIDE.md#3-출력-폴더-구조)).
 
 ## compare_inventory_apps.py
 

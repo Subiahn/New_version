@@ -5,21 +5,25 @@ v0.90(`Subiahn/netscout_auto` 커밋 `aedb800`) 기준입니다.
 
 ## 새 기능: `pipeline` 명령
 
-Inventory 조회부터 Hostname Excel까지 사람 개입 없이 한 번에 실행합니다.
+조회 단계를 사람 개입 없이 한 번에 실행합니다.
 
 ```bash
 python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local
+python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local --device DEV1 --interface if1
 ```
 
-- 전체 Device/Interface를 자동으로 조회합니다. (`--device-filter`, `--interface-filter`로 줄일 수 있음)
-- `pure_xlsx/`의 순수 Inventory와 방금 조회한 Inventory를 비교해 직접 등록한 Application을 찾고, Detail 조회에서 제외합니다.
-  기존 `compare-inventory-apps` + `filter-detail-targets`와 같은 로직이며 `TCP_OTHER`/`UNKNOWN` 계열은 보호됩니다.
+```text
+① Inventory ─▶ ② Top 50 (Interface별) ─▶ ③ 등록 상태 표시·제외 ─▶ ④ Detail (Top 50 − 수동등록) ─▶ ⑤ 후보 + Hostname (Application별)
+```
+
+- 전체 Device/Interface, 또는 `--device`/`--interface`로 고른 Interface 하나를 실행합니다. 하나로 정해지지 않으면 조회 전에 멈추고 후보를 보여줍니다.
+- Top 50 직후 `pure_xlsx/`의 순수 Inventory와 비교해 각 행에 `수동등록`/`미등록`을 표시합니다(`top.xlsx`의 `Registration Status` 열, 행은 지우지 않음). Detail은 Top 50에서 수동등록을 뺀 나머지 전부를 조회합니다.
+- 결과는 `output/YYYYMMDD/run_HHMMSS/<Device>__<Interface>/{top.xlsx, detail/<APP>.xlsx}`와 `_by_app/<APP>/{candidates.xlsx, candidates.yaml, hostname.xlsx}`로 저장됩니다. 실행마다 새 폴더라 다른 실행과 섞이지 않습니다.
 - Hostname은 사내 웹 조회 사이트(`config/hostname_lookup.yaml`)로 조회하고, 여러 Application에 같은 IP가 있으면 한 번만 조회합니다.
-- 실행마다 `output/YYYYMMDD/pipeline_HHMMSS/` 아래에 기존과 같은 단계별 폴더(00_inventory ~ 05_hostname)로 저장합니다.
-  같은 날 다른 실행 결과와 섞이지 않습니다.
 - 순수 Inventory나 Hostname 설정이 없으면 API를 호출하기 전에 멈춥니다. `--dry-run`은 Data API를 호출하지 않습니다.
 - 단계별 건수와 실패 목록을 `pipeline_summary.yaml`에 남깁니다.
 - Application 등록은 포함하지 않습니다. 결과를 검토한 뒤 `tools/registration/`으로 진행합니다.
+- 단계별 명령(`top`, `detail-targets-yaml`, `filter-detail-targets` 등)의 동작과 출력 구조는 바꾸지 않았습니다.
 
 ## 제거: Oracle Hostname 조회
 
@@ -78,7 +82,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 ## 개발 환경
 
-- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 70개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
+- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 75개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
 - GitHub Actions CI 추가: Ubuntu / Windows × Python 3.12 / 3.13에서 `ruff check`와 `pytest`를 실행합니다.
 
 ## 정리 (삭제한 파일)
@@ -86,7 +90,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 어디서도 실행되지 않는 코드와, 새 운영 가이드로 대체된 문서를 지웠습니다. 필요하면 Git 기록에서 볼 수 있습니다.
 
 - 코드: 예전 CLI `src/netscout_automation/cli.py`와 그것만 쓰던 모듈(`unified_report`, `tcp_other`, `registration_candidates`, `data_probe`, `raw_inspection`, `exporters`), 호출되지 않던 `token_manager.py`, 중복 Hostname 도구(`tools/lookup_hostname.py`, `tools/hostname_lookup_from_candidates.py`), `tools/hostname_lookup_old.py`, 빈 예약 폴더 `tools/nca/`
-- 문서: v0.87·v0.88·v0.90 설계 노트, v0.90 수동 검증·E2E·파일명 테스트 가이드, v0.90 릴리스 노트·검증 결과
+- 문서: v0.87·v0.88·v0.90 설계 노트, v0.90 수동 검증·E2E·파일명 테스트 가이드, v0.90 릴리스 노트·검증 결과, 예전 `V8/README.md`(결과 Excel 설명과 API 흐름은 운영 가이드 12장으로 옮김)
 - 이동·이름 변경: `.env.local.example` → `config/.env.local.example`, `DEPENDENCIES_V0_90.md` → `DEPENDENCIES.md`, `UPGRADE_GUIDE_V087_TO_V090.md` → `UPGRADE_GUIDE_V087_TO_V091.md`
 
 ## 문서

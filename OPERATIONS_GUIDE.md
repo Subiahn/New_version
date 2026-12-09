@@ -15,20 +15,29 @@ NETSCOUT에서 트래픽 상위 Application을 뽑고, 서버 IP/Port의 Hostnam
 9. [새 환경·업그레이드 후 검증](#9-새-환경업그레이드-후-검증)
 10. [안전 원칙과 보안](#10-안전-원칙과-보안)
 11. [명령 한눈에 보기](#11-명령-한눈에-보기)
+12. [결과 Excel 읽는 법](#12-결과-excel-읽는-법)
 
 ## 1. 전체 흐름
+
+`pipeline` (한 번에 실행):
+
+```text
+ ① Inventory ─▶ ② Top 50 ─▶ ③ 등록 상태 표시·제외 ─▶ ④ Detail ─────────▶ ⑤ 후보 + Hostname ─▶ (검토·승인) ─▶ 등록
+                (Interface별)  순수 Inventory와 비교      (Top 50 − 수동등록)    (Application별)                    tools/registration
+```
+
+단계별 명령 (대상을 골라가며 실행):
 
 ```text
  [1] Device/Interface 확인 ─▶ [2] Top 50 ─▶ [3] Application별 상세(IP/Port) ─▶ [4] IP/Port 후보 + Hostname ─▶ [5] 등록
      inventory                    top            detail                          postprocess --hostname-lookup     make_registration.py
      targets-yaml                 run-targets    detail-targets-yaml              extract-candidates                netscout_sync.py
                                                  (등록 앱 제외) run-detail-targets hostname-lookup                   netscout_sync.py --apply
- └──────────────────────────── pipeline (1~4 자동) ─────────────────────────────────────────────┘     (사람 검토·승인 필요)
 ```
 
-- **1~4단계**는 `python -m netscout`으로 실행합니다. NETSCOUT에는 **조회만** 합니다.
-- **5단계 등록**은 별도 도구 `tools/registration/`으로 실행합니다. 사람이 Excel을 검토하고 계획을 확인한 뒤, `--apply`와 `SYNC` 입력이 있을 때만 NETSCOUT에 씁니다.
-- 1~4단계는 `pipeline` 한 명령으로 자동 실행하거나(방법 A), 대상을 골라가며 단계별로 실행할 수 있습니다(방법 B).
+- 조회 단계(`pipeline`, 단계별 1~4)는 `python -m netscout`으로 실행합니다. NETSCOUT에는 **조회만** 합니다.
+- **등록**은 별도 도구 `tools/registration/`으로 실행합니다. 사람이 Excel을 검토하고 계획을 확인한 뒤, `--apply`와 `SYNC` 입력이 있을 때만 NETSCOUT에 씁니다.
+- "수동등록"은 순수 Inventory(`pure_xlsx/`)에는 없고 현재 NETSCOUT에는 있는 Application, 즉 사람이 직접 등록한 Application입니다. 이미 등록했으니 다시 조사하지 않도록 Detail에서 뺍니다.
 
 ## 2. 처음 준비
 
@@ -135,70 +144,96 @@ python3 -m netscout --help
 
 ## 3. 출력 폴더 구조
 
+`pipeline` (실행마다 새 폴더):
+
 ```text
-output/
-  YYYYMMDD/                        # 단계별 명령의 결과 (실행 날짜별)
-    00_inventory/                  # Inventory Excel
-    01_top/                        # <장비>_<Interface>_Top50_<기간>_<시각>.xlsx
-    02_targets/                    # targets.yaml, detail_targets*.yaml, manual_registered_apps.*
-    03_detail/<APP>/               # Application별 Detail Excel
-    04_candidates/<APP>/           # ip_port_candidates.xlsx / .yaml
-    05_hostname/<APP>/             # hostname_lookup.xlsx
-    run_summary.txt                # 실행 기록
-    pipeline_HHMMSS/               # pipeline 실행 1회분 (위와 같은 00~05 구조)
-      pipeline_summary.yaml        # 단계별 건수와 실패 목록
-results/
-  sync_YYYYMMDD_HHMMSS_*/          # 등록 도구 결과: plan.json, results.json, 요청 XML
+output/YYYYMMDD/run_HHMMSS/
+  inventory.xlsx                   # ① 현재 Inventory
+  manual_registered_apps.csv/.yaml # ③ 수동등록 Application 목록
+  targets.yaml                     # 조회한 Device/Interface (scope: ALL 또는 "DEV1 / if1")
+  detail_targets.yaml              # ③ Top 행별 등록 상태와 Detail 여부·결과 파일
+  <Device>__<Interface>/           # Interface마다 하나
+    top.xlsx                       # ② Top 50 + Registration Status 열 (수동등록/미등록)
+    detail/<APP>.xlsx              # ④ Detail (수동등록 Application은 없음)
+  _by_app/<APP>/                   # Application마다 하나 (모든 Interface의 Detail을 합침)
+    candidates.xlsx / .yaml        # ⑤ IP/Port 후보
+    hostname.xlsx                  # ⑤ Hostname 조회 결과 → 등록 검토 Excel의 입력
+  pipeline_summary.yaml            # 단계별 건수와 실패 목록
+  run_summary.txt
+```
+
+단계별 명령 (실행 날짜별로 쌓임):
+
+```text
+output/YYYYMMDD/
+  00_inventory/                    # Inventory Excel
+  01_top/                          # <장비>_<Interface>_Top50_<기간>_<시각>.xlsx
+  02_targets/                      # targets.yaml, detail_targets*.yaml, manual_registered_apps.*
+  03_detail/<APP>/                 # Application별 Detail Excel
+  04_candidates/<APP>/             # ip_port_candidates.xlsx / .yaml
+  05_hostname/<APP>/               # hostname_lookup.xlsx
+  run_summary.txt
+```
+
+등록 도구:
+
+```text
+results/sync_YYYYMMDD_HHMMSS_*/    # plan.json, results.json, 요청 XML
 ```
 
 ## 4. 방법 A: 한 번에 실행 (pipeline)
 
-전체 Device/Interface를 대상으로 1~4단계를 자동 실행합니다. 직접 등록한 Application은 Detail 조회에서 자동으로 뺍니다.
-
-먼저 대상과 설정만 확인합니다(Inventory만 조회하고 Top/Detail/Hostname은 조회하지 않음).
+전체 Device/Interface 또는 Interface 하나를 대상으로 ①~⑤를 자동 실행합니다.
 
 ```bash
+# 먼저 대상만 확인 (Inventory만 조회. Top/Detail/Hostname은 조회하지 않음)
 python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local --dry-run
-```
 
-실행:
-
-```bash
+# 전체 Device/Interface
 python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local
+
+# Interface 하나만
+python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE"
 ```
 
-| 순서 | 하는 일 | 결과 |
+| 단계 | 하는 일 | 결과 |
 |---|---|---|
-| 1 | Inventory 조회 (한 번만) | `00_inventory/` |
-| 2 | 순수 Inventory와 비교해 직접 등록한 Application 목록 생성 | `02_targets/manual_registered_apps.yaml` |
-| 3 | 전체 Device/Interface 대상 생성 | `02_targets/targets.yaml` |
-| 4 | Interface별 Top N | `01_top/` |
-| 5 | Detail 대상 생성 후 직접 등록한 Application 제외 (`TCP_OTHER`, `UDP_OTHER`, `IP_OTHER`, `OTHER`, `UNKNOWN`, `IPV6` 계열은 보호) | `02_targets/detail_targets_filtered.yaml` |
-| 6 | Detail (IP/Port) | `03_detail/<APP>/` |
-| 7 | IP/Port 후보 추출 | `04_candidates/<APP>/` |
-| 8 | Hostname 조회 (같은 IP는 한 번만) | `05_hostname/<APP>/hostname_lookup.xlsx` |
+| ① | Inventory 조회 (한 번만) | `inventory.xlsx` |
+| | 대상 Interface 결정, 순수 Inventory와 비교해 수동등록 목록 생성 (API 호출 없음) | `targets.yaml`, `manual_registered_apps.yaml` |
+| ② | Interface별 Top 50 | `<Device>__<Interface>/top.xlsx` |
+| ③ | Top 50 각 행에 등록 상태 표시 (`수동등록` / `미등록`). 행은 지우지 않음 | `top.xlsx`의 `Registration Status` 열, `detail_targets.yaml` |
+| ④ | Top 50 − 수동등록 Application의 Detail | `<Device>__<Interface>/detail/<APP>.xlsx` |
+| ⑤ | 같은 Application의 Detail을 Interface에 상관없이 합쳐 IP/Port 후보 추출 → Hostname 조회 (같은 IP는 한 번만) | `_by_app/<APP>/candidates.*`, `hostname.xlsx` |
+
+Detail 대상은 **Top 50에서 수동등록을 뺀 나머지 전부**입니다. Top 50 중 15개가 수동등록이면 Detail은 35개입니다. `TCP_OTHER`, `UNKNOWN` 같은 기본 Application은 순수 Inventory에도 있으므로 수동등록으로 판정되지 않고 Detail 대상이 됩니다.
+
+`--device`와 `--interface`는 **함께** 지정합니다.
+
+- `--device`: 장비 이름, alias, 장비 IP 중 하나 (일부만 넣어도 하나로 특정되면 찾음)
+- `--interface`: Interface 이름, 번호(`3`), `if3` 형식 중 하나
+- 정확히 하나로 정해지지 않으면 Top/Detail을 조회하지 않고 멈추면서 그 장비의 Interface 후보를 보여줍니다. 이름이 겹치면 번호로 지정합니다.
 
 옵션:
 
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
+| `--device`, `--interface` | 없음 (전체) | Interface 하나만 실행 |
 | `--duration` | `LAST_7_DAYS` | Top/Detail 조회 기간 (`LAST_HOUR`, `LAST_24_HOURS`, `LAST_7_DAYS` 등) |
 | `--top-n` | `50` | Interface별 Top N |
-| `--detail-top-n` | `50` | Interface별로 Detail 조회할 상위 Application 수 |
+| `--detail-top-n` | `0` (전부) | Top N 중 앞에서 몇 개까지만 Detail 대상으로 볼지. 그 안에서도 수동등록은 제외 |
 | `--limit` | `1000` | Detail 조회 최대 행 수 |
 | `--dedup-ip` | | Detail Excel에 IP 중복 제거 시트 추가 |
-| `--device-filter`, `--interface-filter` | 없음 | 대상 줄이기. Device는 이름 일부, Interface는 이름 또는 번호 |
 | `--pure-inventory` | `pure_xlsx/`의 xlsx 1개 | 순수 Inventory 파일 지정 |
-| `--skip-manual-filter` | | 등록 앱 제외 없이 Top 결과 전체를 Detail 조회 |
+| `--skip-manual-filter` | | 등록 상태를 보지 않고 Top N 전체를 Detail 조회 (상태는 `확인 안 함`) |
 | `--hostname-config` | `config/hostname_lookup.yaml` | Hostname 조회 사이트 설정 |
 | `--skip-hostname` | | Hostname 조회 생략 |
 | `--output-dir` | `output` | 출력 루트 |
-| `--dry-run` | | Inventory와 대상 YAML만 만듦 |
+| `--dry-run` | | Inventory, 대상 목록, 수동등록 목록만 만듦 |
 
-- 결과는 실행마다 `output/YYYYMMDD/pipeline_HHMMSS/`에 따로 저장되어 다른 실행과 섞이지 않습니다.
-- 순수 Inventory나 Hostname 설정이 없으면 NETSCOUT를 호출하기 전에 멈추고 이유를 알려줍니다.
-- 일부 Interface나 Application이 실패해도 나머지는 계속 진행합니다. 실패가 있으면 종료 코드 1을 반환하고 `pipeline_summary.yaml`의 `failures`에 남깁니다.
-- 등록은 포함하지 않습니다. 결과를 검토한 뒤 [6. Application 등록](#6-application-등록)으로 진행합니다.
+- 결과는 실행마다 `output/YYYYMMDD/run_HHMMSS/`에 따로 저장되어 다른 실행과 섞이지 않습니다.
+- 순수 Inventory나 Hostname 설정이 없거나, `--device`/`--interface`가 하나로 정해지지 않으면 Top/Detail을 조회하기 전에 멈춥니다.
+- 일부 Interface나 Application이 실패해도 나머지는 계속 진행합니다. 실패가 있으면 종료 코드 1을 반환하고 `pipeline_summary.yaml`의 `failures`에 남깁니다. 실패한 Interface는 7.1처럼 그 Interface만 다시 실행합니다.
+- 등록은 포함하지 않습니다. `_by_app/<APP>/hostname.xlsx`를 검토한 뒤 [6. Application 등록](#6-application-등록)으로 진행합니다.
 
 ## 5. 방법 B: 단계별 실행
 
@@ -437,14 +472,18 @@ cp ./output/$DAY/02_targets/detail_targets_filtered.yaml ./output/$DAY/02_target
 python3 -m netscout run-detail-targets $CONF --targets ./output/$DAY/02_targets/detail_targets_resume.yaml --output-dir ./output --default-duration LAST_7_DAYS
 ```
 
-`pipeline`이 멈췄다면 그 실행 폴더(`pipeline_HHMMSS`)의 `02_targets/detail_targets_filtered.yaml`로 같은 방법을 씁니다(`--output-dir`에 그 실행 폴더를 줍니다).
+`pipeline`에서 일부 Interface가 실패했다면 `pipeline_summary.yaml`의 `failures`에서 Interface를 확인하고, 그 Interface만 다시 실행합니다. 새 `run_HHMMSS` 폴더에 결과가 생깁니다.
+
+```bash
+python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE"
+```
 
 ### 7.2 같은 날 다시 조회할 때
 
 단계별 명령은 결과를 `output/YYYYMMDD/` 한 폴더에 쌓고, 4단계는 `03_detail/<APP>/` 안의 Excel을 **전부** 읽습니다. 같은 날 같은 Application을 두 번 조회하면 두 결과가 후보에 합쳐집니다.
 
 - 새로 하려면 `--output-dir ./output/run2`처럼 다른 출력 폴더를 씁니다. 그 아래에 새 `YYYYMMDD` 폴더가 생깁니다.
-- `pipeline`은 실행마다 `pipeline_HHMMSS` 폴더를 따로 써서 이 문제가 없습니다.
+- `pipeline`은 실행마다 `run_HHMMSS` 폴더를 따로 써서 이 문제가 없습니다.
 
 ### 7.3 Hostname만 다시 조회할 때
 
@@ -468,6 +507,9 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 | `순수 Inventory Excel이 없습니다` (pipeline) | `pure_xlsx/`가 비었음 | 2.4대로 준비, 또는 `--skip-manual-filter` |
 | `pure_xlsx 폴더에 Excel이 여러 개` (pipeline) | 파일 여러 개 | `--pure-inventory`로 지정하거나 하나만 남김 |
 | `Hostname 조회 설정이 없습니다` (pipeline) | 설정 파일 없음 | 2.5대로 준비, 또는 `--skip-hostname` |
+| `--device와 --interface는 함께 지정해야 합니다` (pipeline) | 하나만 지정 | 둘 다 지정하거나 둘 다 생략(전체) |
+| `No matching interface ... Candidates: ...` (pipeline) | 이름·번호 불일치 | 메시지의 후보(`장비 / 이름 / 번호`) 중 하나로 다시 지정 |
+| `More than one interface matches ...` (pipeline) | 같은 이름 Interface가 여러 개 | `--interface`에 번호 지정 |
 | Hostname이 전부 `Found=False` | 조회 사이트 설정 불일치 | `Error` 칸 확인. URL·`search_param_name`·`hostname_index`·`ip_index` 확인, Lab으로 설정 시험 |
 | `Permission denied` | Excel이 열려 있음, 폴더 권한 | 결과 Excel을 닫고 실행. 프로젝트 전체에 `chmod 777`은 쓰지 않음 |
 | Detail 실행 시간 초과 | 대상이 많음 | 7.1대로 남은 대상만 재개 |
@@ -480,7 +522,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest      # 처음 한 번
-python3 -m pytest -q               # 70 passed, 4 subtests passed
+python3 -m pytest -q               # 75 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools
 python3 -m netscout --version      # netscout-auto v0.91
 python3 ./tools/registration/netscout_sync.py --help
@@ -541,7 +583,7 @@ docker compose -f ./docker/hostname-lab/docker-compose.yml down
 
 | 명령 | 단계 | NETSCOUT 호출 | 하는 일 |
 |---|---|---|---|
-| `pipeline` | 1~4 | 조회 | 전체 자동 실행 |
+| `pipeline` | ①~⑤ | 조회 | 전체 또는 Interface 하나 자동 실행 |
 | `inventory` | 1 | 조회 (Config API) | Application/Device/Interface 목록 Excel |
 | `targets-yaml` | 1 | 조회 (Config API) | 여러 Device/Interface 대상 YAML |
 | `top` | 2 | 조회 | Device/Interface 하나의 Top N |
@@ -558,3 +600,31 @@ docker compose -f ./docker/hostname-lab/docker-compose.yml down
 | `tools/registration/netscout_sync.py` | 5 | 조회 (`--apply` 시 등록) | 계획 확인 / 승인 후 적용 |
 
 `tools/` 폴더의 스크립트를 직접 실행하는 방법은 [`tools/README.md`](tools/README.md)를 참고하십시오.
+
+## 12. 결과 Excel 읽는 법
+
+### 12.1 시트와 주요 컬럼
+
+| 파일 | 시트 | 주요 컬럼 |
+|---|---|---|
+| Inventory (`inventory.xlsx`, `00_inventory/`) | `Application_List`, `Device_List`, `Interface_List`, `Run_Summary` | Application: `ApplicationShortName`, `ApplicationTypeCode`, `ApplicationType`, `ParentApplication`, `ApplicationPort`, `ApplicationGroup`, `IsActive` |
+| Top (`top.xlsx`, `01_top/`) | `Application_BPS_TopN` | `Rank`, `Application Name`, `Application Type Code`, `Application Type`, `Parent Application`, `App ID`, `Bit Rate`, `Bytes`, `Packets`, `Device Name`, `Device IP`, `Interface Name`, `Interface Number`, (`pipeline`만) `Registration Status` |
+| Detail (`detail/<APP>.xlsx`, `03_detail/`) | `Application_Detail` (`--dedup-ip`면 중복 제거 시트 추가) | `Application Name`, `Source IP`, `Source Port`, `Destination IP`, `Destination Port`, `bitRate`, `bitRateIn`, `bitRateOut`, `Bytes`, `Packets`, Device·Interface 정보 |
+| 후보 (`candidates.xlsx`, `04_candidates/`) | `IP_Port_Candidates`, `Unknown_Port_Rows`, `Unique_IPs`, `Unique_IP_Port`, `Run_Summary` | 5.4 참고 |
+| Hostname (`hostname.xlsx`, `05_hostname/`) | `Hostname_Lookup`, `Run_Summary` | `IP`, `Port`, `Application`, `Found`, `Hostname`, `Site`, `Source URL`, `Error` |
+
+### 12.2 자주 헷갈리는 점
+
+- **Top의 `Application Name`:** Config API Application 목록의 Short Name을 먼저 보여주고, 없으면 Data API의 `appId_String`을 보여줍니다. Detail 대상을 정할 때는 `Application Type Code`를 먼저 씁니다.
+- **`Bit Rate`:** Data API 응답의 `bitRate`를 Application 기준으로 합한 값입니다.
+- **Top에 나온 Application:** 그 Interface에서 실제로 관측된 트래픽입니다. Top에 있다고 해서 미등록이라는 뜻은 아닙니다. 등록 여부는 `Registration Status` 열(`pipeline`) 또는 3단계 비교 결과로 봅니다.
+- **`Source Port`가 0:** 나올 수 있습니다. `Destination Port`와 함께 봅니다. 양쪽이 모두 0인 행은 후보 Excel의 `Unknown_Port_Rows`로 모입니다.
+- **Device/Interface와 Source/Destination IP:** Device/Interface는 트래픽을 관측한 지점이고, Source/Destination IP는 그 지점을 지나간 실제 통신 주소입니다.
+
+### 12.3 NETSCOUT API 흐름 (참고)
+
+| 단계 | 호출 |
+|---|---|
+| Inventory | `GET /ng1api/ncm/applications`, `GET /ng1api/ncm/devices`, `GET /ng1api/ncm/devices/{deviceName}/interfaces` |
+| Top N / Detail | `POST /dbonequerydata` (`NetworkParameter=APPLICATION`. Top은 TopN 함수, Detail은 Application 필터) |
+| 등록 (`netscout_sync.py`) | `GET /ng1api/ncm/applications`, `--apply` 시 `POST`(신규)·`PUT /ng1api/ncm/applications/{name}`(추가) |

@@ -74,7 +74,7 @@ v0.90 → v0.91:
 - 작업 폴더를 v0.91 폴더로 변경
 - `--env .\config\.env.local`로 변경
 - 결과 파일 경로를 읽는 후속 스크립트가 있으면 단계별 폴더 구조에 맞게 변경
-- (선택) 여러 단계를 이어 붙인 배치는 `python -m netscout pipeline --config ... --env ...` 한 줄로 대체 가능. 이때 결과는 `output\YYYYMMDD\pipeline_HHMMSS\` 아래에 생김
+- (선택) 여러 단계를 이어 붙인 배치는 `python -m netscout pipeline --config ... --env ...` 한 줄로 대체 가능. 이때 결과는 `output\YYYYMMDD\run_HHMMSS\` 아래에 Interface별(`<Device>__<Interface>\`)·Application별(`_by_app\<APP>\`)로 생김
 
 ## 5. 업그레이드 후 확인
 
@@ -82,7 +82,7 @@ v0.90 → v0.91:
 
 ```powershell
 cd C:\netscout-automation\netscout-auto_v0.91
-python -m pytest -q                 # 70 passed, 4 subtests passed
+python -m pytest -q                 # 75 passed, 4 subtests passed
 python -m compileall -q netscout.py src V8 tools
 python -m netscout --version        # netscout-auto v0.91
 python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local --dry-run
