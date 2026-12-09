@@ -70,6 +70,7 @@ def plan_sync(groups, existing):
     - server/host address overlaps another existing application
     - server/host address overlaps another application earlier in the same file
     - parent application missing from the inventory (new applications)
+    - CHILD parent that is not a Well Known App (e.g. a server-based or URL application)
     - URL already used by another application or earlier in the same file
     """
     by_name = {a['ApplicationShortName'].casefold(): a for a in existing}
@@ -103,6 +104,11 @@ def plan_sync(groups, existing):
             if parent and parent.upper() not in BASE_PARENTS and parent.casefold() not in by_name:
                 # Creating the parent in the same run is deliberately unsupported: register it first.
                 _conflict(plan, name, group, f'Parent application not found in NETSCOUT: {parent}')
+                continue
+            parent_type = by_name.get(parent.casefold(), {}).get('ApplicationType', '')
+            if mode == 'CHILD' and parent_type and parent_type != 'Well Known Apps':
+                # Config API v6.3.4: children are supported only under well-known applications.
+                _conflict(plan, name, group, f'CHILD parent must be a Well Known App: {parent} is {parent_type}')
                 continue
             plan.append({'action': 'CREATE', 'name': name, 'group': group, 'message': 'Application does not exist'})
             _remember(planned, planned_urls, name, address_key, desired)

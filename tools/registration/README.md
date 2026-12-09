@@ -68,16 +68,18 @@ Total 2 rows (Hostname found=2, same IP:Port merged; skipped_no_hostname=7) -> o
 
 | 위치 | 열 | 설명 |
 | ---- | -- | ---- |
-| 앞 (노란색) | `Register`, `ApplicationName`, `RegistrationType`, `ParentApplication`, `Protocol`, `IP`, `Port` | 직접 입력. `IP`, `Port`는 자동으로 채워짐 |
+| 앞 (노란색) | `Register`, `ApplicationName`, `RegistrationType`, `ParentApplication`, `Protocol`, `IP`, `Port` | 직접 입력. `IP`, `Port`는 자동으로 채워짐. `Protocol`은 비워도 됨 |
 | 가운데 | `Hostname`, `관측 Application`, `Review`, `Description` | 판단용 참고 정보와 확인할 점. `Description`만 선택 입력 |
 | 뒤 (접힘) | `ApplicationGroup` ~ `Availability` | 선택 칸 (2.2) |
 | 뒤 (접힘) | `Found`, `Site`, `Source URL`, `Error`, `Source` | 출처. `Source`는 `<APP>/<파일>:<시트>!<행>` |
+| `부모 목록` 시트 | | `ParentApplication`으로 고를 수 있는 값 (아래 설명) |
 | `안내` 시트 | | 유형별로 채울 칸, 입력 순서, 주의사항 |
 
 - **같은 IP:Port는 한 행으로 합칩니다.** 여러 Application이나 조회 사이트에서 나온 같은 IP:Port는 한 행이 되고, `관측 Application`에 `HTTP, HTTPS`처럼 함께 적힙니다. IP만 같고 Port가 다르면 합치지 않습니다(IP × Port 조합 방지).
 - **`Review`에는 확인할 점만 적힙니다:** Port 0 또는 비어 있음, Hostname이 여러 개, Protocol이 여러 개, Found 실패, 조회 Error. 비어 있으면 특이사항이 없는 행입니다.
 - **선택 칸과 출처 칸**은 지우지 않고 접어 둡니다. 표 위쪽의 `+`를 누르면 펼쳐집니다.
-- **입력 도움:** `Register`, `RegistrationType`, `Protocol`은 목록에서 고르고, `ParentApplication`은 목록(`TCP`·`UDP`·`SCTP`·`HTTP`·`HTTPS`)에서 고르거나 직접 입력합니다. `Register=Y`인데 유형별 필수 칸이 비어 있으면 그 칸이 빨간색, 선택한 행의 IP는 초록색으로 보입니다. 열 제목에 마우스를 올리면 설명이 나옵니다.
+- **입력 도움:** `Register`, `RegistrationType`, `Protocol`은 목록에서 고릅니다. `ParentApplication`은 목록에서 고르거나 직접 입력합니다. `Register=Y`인데 유형별 필수 칸(`ApplicationName`, `RegistrationType`, `ParentApplication`, SBA·CHILD의 `IP`, SBA·WKA의 `Port`, URL의 `URLAddress`)이 비어 있으면 그 칸이 빨간색, 선택한 행의 IP는 초록색으로 보입니다. 열 제목에 마우스를 올리면 설명이 나옵니다.
+- **`부모 목록` 시트:** run 폴더의 `inventory.xlsx`(단계별은 `00_inventory/`의 최신 Inventory)에서 `ApplicationType`이 `Well Known Apps`인 앱을 모두 읽어 넣고, `ParentApplication` 목록이 이 시트를 씁니다. 맨 위는 기본 부모 `TCP`·`UDP`·`SCTP`(SBA·WKA)와 `HTTP`·`HTTPS`(URL·CHILD)입니다. Inventory를 찾지 못하면 시트 없이 기본 부모 5개만 목록에 넣고 실행 화면에 알려줍니다.
 - **열을 지워도 됩니다.** 필수 칸(`Register` ~ `Port`)만 남겨도 등록 도구가 읽습니다. 다만 새 열을 만들어 값을 넣으면 `Unsupported option` 오류가 납니다.
 
 ## 2. Excel 입력 규칙
@@ -89,8 +91,8 @@ Total 2 rows (Hostname found=2, same IP:Port merged; skipped_no_hostname=7) -> o
 | `Register` | `Y`면 등록 대상. `N`이나 빈 칸은 무시. 그 밖의 값은 오류 |
 | `ApplicationName` | 최대 32자. `` ` ~ ! @ # $ % ^ & * + = \| \ " ' < > ? `` 문자 불가. 대소문자만 다른 이름은 같은 이름으로 봄 |
 | `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래 Host), `URL` |
-| `ParentApplication` | SBA/WKA: `TCP`·`UDP`·`SCTP` / CHILD: NETSCOUT에 있는 앱(예: `HTTPS`. `TCP`·`UDP`·`SCTP`·`IP`는 불가) / URL: `HTTP`·`HTTPS` |
-| `Protocol` | SBA/WKA는 `ParentApplication`과 같은 값(`TCP`·`UDP`·`SCTP`) |
+| `ParentApplication` | SBA/WKA: `TCP`·`UDP`·`SCTP` / CHILD: NETSCOUT에 있는 **Well Known App**(예: `HTTPS`, `FTP`. `TCP`·`UDP`·`SCTP`·`IP`, SBA·URL 앱은 불가) / URL: `HTTP`·`HTTPS` |
+| `Protocol` | **비워도 됩니다.** NETSCOUT API에는 이 속성이 없고 프로토콜은 `ParentApplication`으로 정해집니다. SBA/WKA에 값을 넣으면 부모와 같아야 하고(대소문자 무관), CHILD/URL에서는 쓰지 않습니다 |
 | `IP`, `Port` | 유형별로 2.2 표대로 입력 |
 | `Description`, `ApplicationGroup`, `ApplicationTag` | 선택. URL 유형은 `Description`을 쓸 수 없음. `ApplicationTag`는 최대 1024자 |
 
@@ -166,6 +168,7 @@ Excel 입력이 규칙에 맞지 않으면 NETSCOUT를 조회하기 전에 `ERRO
 - NETSCOUT에 있는 다른 Application과 서버/Host 주소가 겹침
 - 같은 Excel 안의 앞쪽 Application과 서버/Host 주소가 겹침
 - 새 Application의 `ParentApplication`이 NETSCOUT에 없음 (`TCP`·`UDP`·`SCTP`·`IP`는 예외)
+- CHILD의 부모가 Well Known App이 아님 (예: SBA나 URL 앱 아래 CHILD). Config API v6.3.4는 Well Known App 아래의 CHILD만 지원합니다
 - URL이 다른 Application에서 이미 쓰이거나 같은 Excel 안에 중복
 - 기존 Application과 유형·부모 등 바꿀 수 없는 값이 다름
 
@@ -210,7 +213,9 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | `No hostname Excel under ...` / `Run folder not found` | `--run-dir` 경로 오류, 또는 `--skip-hostname`으로 실행한 run | run 폴더 경로 확인. Hostname 결과가 없으면 6.2(운영 가이드)대로 먼저 조회 |
 | `Row N: Invalid ApplicationName ...` | 빈 이름, 32자 초과, 금지 문자 | 2.1대로 수정 |
 | `Row N: Port must be 1-65535` / `Invalid port list/range` | Port `0` 또는 형식 오류 | 실제 포트로 수정 |
-| `Row N: This prototype requires matching TCP/UDP/SCTP ParentApplication and Protocol` | SBA/WKA의 부모와 Protocol이 다름 | 같은 값으로 |
+| `Row N: SBA/WKA ParentApplication must be TCP, UDP or SCTP` | SBA/WKA의 부모가 다른 값 | `TCP`·`UDP`·`SCTP` 중 하나로 |
+| `Row N: Protocol ... does not match ParentApplication ...` | `Protocol`과 부모가 다름 | `Protocol`을 비우거나 부모와 같게 |
+| 계획에 `CHILD parent must be a Well Known App: ...` | CHILD 부모가 SBA·URL 앱 | `부모 목록` 시트의 앱으로 바꾸거나, 그 서버를 SBA로 등록 |
 | `Row N: same name has different settings/ports` | 같은 이름 행의 Port 등이 다름 | 2.3대로 한 행에 Port를 모음 |
 | `Row N: Unsupported option for <유형>: <칸>` | 그 유형에 없는 칸에 값 | 해당 칸 비움 |
 | `Use the new registration template ...` | `RegistrationType`/`ParentApplication` 열이 없는 예전 양식 | `make_registration.py`로 다시 만듦 |
@@ -221,6 +226,6 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 ## 테스트
 
 ```bash
-python3 -m pytest -q tools/registration          # 47 passed, 4 subtests passed
+python3 -m pytest -q tools/registration          # 55 passed, 4 subtests passed
 python3 -m compileall -q ./tools/registration
 ```

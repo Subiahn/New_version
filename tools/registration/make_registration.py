@@ -32,8 +32,8 @@ HELP = {
     'Register': '등록할 행은 Y. N이나 빈 칸은 무시합니다.',
     'ApplicationName': '등록할 이름 (최대 32자, ` ~ ! @ # $ % ^ & * + = | \\ " \' < > ? 불가). 같은 이름의 행은 IP만 합쳐 하나로 등록되고, 나머지 칸은 같아야 합니다.',
     'RegistrationType': 'SBA: 서버 IP+Port / WKA: Port만 / CHILD: 기존 앱 아래 Host / URL',
-    'ParentApplication': 'SBA·WKA: TCP·UDP·SCTP / CHILD: NETSCOUT에 있는 앱(예: HTTPS) / URL: HTTP·HTTPS. 목록에 없는 값도 직접 입력 가능',
-    'Protocol': 'SBA·WKA는 ParentApplication과 같은 값',
+    'ParentApplication': 'SBA·WKA: TCP·UDP·SCTP / CHILD: NETSCOUT에 있는 Well Known App(예: HTTPS, FTP) / URL: HTTP·HTTPS. 목록은 부모 목록 시트(run 폴더 inventory 기준). 직접 입력도 가능',
+    'Protocol': '비워도 됩니다. SBA·WKA는 ParentApplication(TCP·UDP·SCTP) 값이 자동으로 쓰입니다. 넣으면 부모와 같아야 합니다. CHILD·URL은 쓰지 않습니다.',
     'IP': 'SBA·CHILD 필수, WKA는 비움. 여러 개는 쉼표. CIDR 가능 (10.1.1.0/24)',
     'Port': 'SBA·WKA 필수, URL은 비움. 443 / 8080-8090 / 443,8443. 0은 실제 포트로 고침',
     'Hostname': '사내 조회 사이트에서 찾은 Hostname (참고)',
@@ -45,15 +45,15 @@ HELP = {
 GUIDE_ROWS = [
     ['항목', 'SBA', 'WKA', 'CHILD', 'URL', '설명'],
     ['RegistrationType', 'SBA', 'WKA', 'CHILD', 'URL', 'SBA: 서버 IP+Port로 분류 / WKA: Port만 / CHILD: 기존 앱 아래 Host 주소 / URL'],
-    ['ParentApplication', 'TCP·UDP·SCTP', 'TCP·UDP·SCTP', '기존 앱 (예: HTTPS)', 'HTTP·HTTPS', 'CHILD 부모는 NETSCOUT에 있어야 함'],
-    ['Protocol', '부모와 같게', '부모와 같게', '비워도 됨', '비워도 됨', ''],
+    ['ParentApplication', 'TCP·UDP·SCTP', 'TCP·UDP·SCTP', 'Well Known App (예: HTTPS, FTP)', 'HTTP·HTTPS', 'CHILD 부모는 NETSCOUT에 있는 Well Known App이어야 함 (SBA·URL 앱 아래는 불가). 부모 목록 시트 참고'],
+    ['Protocol', '비워도 됨', '비워도 됨', '쓰지 않음', '쓰지 않음', 'API에는 이 칸이 없고 부모로 정해짐. 비우면 부모 값이 자동으로 쓰이고, 넣으면 부모와 같아야 함'],
     ['IP', '필수', '비움', '필수', '선택 (IPv4는 단일 IP)', '여러 개는 쉼표. CIDR은 네트워크 주소로 (10.1.1.0/24)'],
     ['Port', '필수', '필수 (1개)', '선택', '비움', '443, 8080-8090, 443,8443 (1~65535)'],
     ['URLAddress', '', '', '', '필수', '부모와 같은 scheme (https://...)'],
     [],
     ['■ 입력 순서'],
     ['1', '등록할 행의 Register를 Y로 바꿉니다.'],
-    ['2', 'ApplicationName, RegistrationType, ParentApplication, Protocol을 채웁니다. 빨간 칸은 아직 비어 있는 필수 칸입니다.'],
+    ['2', 'ApplicationName, RegistrationType, ParentApplication을 채웁니다(Protocol은 비워도 됨). 빨간 칸은 아직 비어 있는 필수 칸입니다.'],
     ['3', '검토본은 그대로 두고 승인본을 새 이름으로 저장합니다. 예: validation_runs/registration_approved_YYYYMMDD.xlsx'],
     ['4', 'netscout_sync.py로 계획을 확인한 뒤(--apply 없이), 승인 후 --apply로 적용합니다.'],
     [],
@@ -195,7 +195,70 @@ def column_letter(name):
     return get_column_letter(COLUMNS.index(name) + 1)
 
 
-def write_review(rows, output):
+BASE_PARENTS = [('TCP', 'SBA·WKA'), ('UDP', 'SBA·WKA'), ('SCTP', 'SBA·WKA'), ('HTTP', 'URL·CHILD'), ('HTTPS', 'URL·CHILD')]
+PARENT_SHEET = '부모 목록'
+
+
+def find_inventory(root):
+    """run 폴더(inventory.xlsx) 또는 단계별 날짜 폴더(00_inventory/Netscout_Inventory_*.xlsx 최신)의 Inventory Excel."""
+    if not root:
+        return None
+    root = Path(root)
+    if (root / 'inventory.xlsx').is_file():
+        return root / 'inventory.xlsx'
+    files = sorted((root / '00_inventory').glob('Netscout_Inventory_*.xlsx'), key=lambda f: f.stat().st_mtime)
+    return files[-1] if files else None
+
+
+def read_parent_candidates(inventory):
+    """Inventory의 Application_List에서 CHILD 부모가 될 수 있는 Well Known App 이름을 읽는다."""
+    if not inventory:
+        return []
+    try:
+        wb = load_workbook(inventory, read_only=True, data_only=True)
+    except Exception:  # noqa: BLE001 - 목록이 없어도 검토 Excel은 만든다
+        return []
+    try:
+        if 'Application_List' not in wb.sheetnames:
+            return []
+        rows = wb['Application_List'].iter_rows(values_only=True)
+        head = [text(v) for v in next(rows, [])]
+        if 'ApplicationShortName' not in head or 'ApplicationType' not in head:
+            return []
+        name_i, type_i = head.index('ApplicationShortName'), head.index('ApplicationType')
+        names = {text(r[name_i]) for r in rows
+                 if len(r) > max(name_i, type_i) and text(r[type_i]) == 'Well Known Apps' and text(r[name_i])}
+        base = {b for b, _ in BASE_PARENTS} | {'IP'}
+        return sorted((n for n in names if n.upper() not in base), key=str.casefold)
+    finally:
+        wb.close()
+
+
+def parent_list_formula(parents):
+    if not parents:
+        return '"' + ','.join(name for name, _ in BASE_PARENTS) + '"'
+    return f"'{PARENT_SHEET}'!$A$2:$A${len(BASE_PARENTS) + len(parents) + 1}"
+
+
+def write_parent_sheet(workbook, parents):
+    if not parents:
+        return
+    sheet = workbook.create_sheet(PARENT_SHEET)
+    sheet.append(['ParentApplication', '쓰는 유형', '설명'])
+    for name, usage in BASE_PARENTS:
+        sheet.append([name, usage, '기본 부모'])
+    for name in parents:
+        sheet.append([name, 'CHILD', 'NETSCOUT에 있는 Well Known App (inventory 기준)'])
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color='FFFFFF')
+        cell.fill = PatternFill('solid', fgColor='16324F')
+    sheet.freeze_panes = 'A2'
+    sheet.auto_filter.ref = sheet.dimensions
+    for col, width in zip('ABC', (28, 14, 44)):
+        sheet.column_dimensions[col].width = width
+
+
+def write_review(rows, output, parents=None):
     """등록 검토 Excel을 쓴다: 입력 칸 → 참고 칸 → (접힌) 선택 칸·출처 칸, 그리고 안내 시트."""
     result = Workbook()
     dest = result.active
@@ -235,7 +298,8 @@ def write_review(rows, output):
 
     # 목록: Register, RegistrationType, Protocol은 목록 값만 / ParentApplication은 목록 + 직접 입력
     for name, formula, strict in [('Register', '"Y,N"', True), ('RegistrationType', '"SBA,WKA,CHILD,URL"', True),
-                                  ('Protocol', '"TCP,UDP,SCTP"', True), ('ParentApplication', '"TCP,UDP,SCTP,HTTP,HTTPS"', False)]:
+                                  ('Protocol', '"TCP,UDP,SCTP"', True),
+                                  ('ParentApplication', parent_list_formula(parents), False)]:
         validation = DataValidation(type='list', formula1=formula, allow_blank=True)
         validation.showErrorMessage = strict
         if strict:
@@ -250,7 +314,7 @@ def write_review(rows, output):
     red = PatternFill('solid', fgColor='F4B6B6')
     reg, typ = f'${column_letter("Register")}2', f'${column_letter("RegistrationType")}2'
     rules = {'ApplicationName': 'TRUE', 'RegistrationType': 'TRUE', 'ParentApplication': 'TRUE',
-             'Protocol': f'OR({typ}="SBA",{typ}="WKA")', 'IP': f'OR({typ}="SBA",{typ}="CHILD")',
+             'IP': f'OR({typ}="SBA",{typ}="CHILD")',
              'Port': f'OR({typ}="SBA",{typ}="WKA")', 'URLAddress': f'{typ}="URL"'}
     for name, condition in rules.items():
         col = column_letter(name)
@@ -272,6 +336,8 @@ def write_review(rows, output):
     dest.page_setup.orientation = 'landscape'
     dest.page_setup.fitToWidth, dest.page_setup.fitToHeight = 1, 0
     dest.sheet_properties.pageSetUpPr.fitToPage = True
+
+    write_parent_sheet(result, parents)
 
     guide = result.create_sheet('안내')
     for line in GUIDE_ROWS:
@@ -379,8 +445,11 @@ def convert(source, output=None, sheet=None, protocol=None):
     check_output(output, [source])
     found_rows, skipped, sheet = read_source(source, sheet, protocol)
     rows = merge_rows(found_rows)
-    write_review(rows, output)
-    return {'written': len(rows), 'found_rows': len(found_rows), 'skipped_no_hostname': skipped, 'sheet': sheet, 'output': str(output)}
+    root, _ = layout_root(source.parent)
+    parents = read_parent_candidates(find_inventory(root))
+    write_review(rows, output, parents)
+    return {'written': len(rows), 'found_rows': len(found_rows), 'skipped_no_hostname': skipped, 'sheet': sheet,
+            'parent_candidates': len(parents), 'output': str(output)}
 
 
 def convert_run(run_dir, output=None, sheet=None, protocol=None):
@@ -402,8 +471,10 @@ def convert_run(run_dir, output=None, sheet=None, protocol=None):
         total_skipped += skipped
         files.append({'file': str(path), 'sheet': used_sheet, 'written': len(file_rows), 'skipped_no_hostname': skipped})
     merged = merge_rows(rows)
-    write_review(merged, output)
-    return {'written': len(merged), 'found_rows': len(rows), 'skipped_no_hostname': total_skipped, 'files': files, 'output': str(output)}
+    parents = read_parent_candidates(find_inventory(run_dir))
+    write_review(merged, output, parents)
+    return {'written': len(merged), 'found_rows': len(rows), 'skipped_no_hostname': total_skipped, 'files': files,
+            'parent_candidates': len(parents), 'output': str(output)}
 
 
 def main():
@@ -425,6 +496,8 @@ def main():
                 print(f"{item['written']:>5} rows  {item['file']}")
         if empty:
             print(f"    0 rows  {len(empty)} apps (Hostname 없음)")
+        if not summary['parent_candidates']:
+            print('    (inventory.xlsx를 찾지 못해 ParentApplication 목록은 TCP·UDP·SCTP·HTTP·HTTPS만 넣었습니다)')
         print(f"Total {summary['written']} rows (Hostname found={summary['found_rows']}, same IP:Port merged; "
               f"skipped_no_hostname={summary['skipped_no_hostname']}) -> {summary['output']}")
     else:

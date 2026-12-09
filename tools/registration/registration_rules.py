@@ -53,8 +53,11 @@ def row_fields(d):
     protocol = d.get('Protocol','').upper()
     if not parent: raise ValueError('ParentApplication must be explicitly entered')
     if mode in ('SBA','WKA'):
-        if parent not in ('TCP','UDP','SCTP') or protocol != parent:
-            raise ValueError('This prototype requires matching TCP/UDP/SCTP ParentApplication and Protocol')
+        # API에는 Protocol 속성이 없고 ParentApplication이 프로토콜을 정한다. Protocol 칸은 비워도 되고, 넣으면 부모와 같아야 한다.
+        if parent not in ('TCP','UDP','SCTP'):
+            raise ValueError('SBA/WKA ParentApplication must be TCP, UDP or SCTP')
+        if protocol and protocol != parent:
+            raise ValueError(f'Protocol {protocol} does not match ParentApplication {parent} (leave Protocol empty to use the parent)')
     if mode == 'CHILD' and parent in ('TCP','UDP','SCTP','IP'):
         raise ValueError('CHILD requires an existing application parent, e.g. HTTP/HTTPS/FTP')
     if mode == 'URL' and parent not in ('HTTP','HTTPS'): raise ValueError('URL parent must be HTTP/HTTPS')

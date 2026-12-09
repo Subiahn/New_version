@@ -308,8 +308,8 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 | `Register` | 등록할 행은 `Y`, 나머지는 `N` |
 | `ApplicationName` | 최대 32자, 특수문자 일부 불가, 기존 이름과 중복 금지 |
 | `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래), `URL` |
-| `ParentApplication` | SBA/WKA는 `TCP`·`UDP`·`SCTP`, CHILD는 기존 앱(예: `HTTPS`), URL은 `HTTP`·`HTTPS` |
-| `Protocol` | SBA/WKA는 `ParentApplication`과 같은 값 (`TCP`·`UDP`·`SCTP`) |
+| `ParentApplication` | SBA/WKA는 `TCP`·`UDP`·`SCTP`, CHILD는 NETSCOUT에 있는 Well Known App(예: `HTTPS`, `FTP`. `부모 목록` 시트에서 선택), URL은 `HTTP`·`HTTPS` |
+| `Protocol` | 비워도 됨. 비우면 부모 값을 쓰고, 넣으면 부모와 같아야 함 |
 | `IP`, `Port` | SBA는 IP(또는 CIDR)와 Port 둘 다, WKA는 Port만(IP 비움), CHILD는 IP 필수·Port 선택, URL은 `URLAddress` 입력·Port 비움 ([유형별 상세](tools/registration/README.md#22-유형별-입력)). Port `0`은 실제 포트로 고침 |
 
 - 같은 `ApplicationName`의 행들은 하나의 Application으로 합쳐집니다. IP만 합쳐지고 Port 등 나머지 칸은 같아야 하므로, 포트가 여러 개면 한 행에 `443,8443`처럼 적습니다.
@@ -336,7 +336,7 @@ python .\tools\registration\netscout_sync.py --input ".\validation_runs\registra
 | `CREATE` | 새로 만듦 |
 | `MATCHED` | 이미 같음. 아무것도 하지 않음 |
 | `ADD_IP` / `ADD_PORT` | 기존 Application에 IP나 Port를 추가 (기존 값은 유지) |
-| `CONFLICT` | 자동 적용 불가: 다른 앱과 IP 겹침(같은 Excel 안 포함), 부모 Application 없음, URL 중복, 유형·부모 불일치 |
+| `CONFLICT` | 자동 적용 불가: 다른 앱과 IP 겹침(같은 Excel 안 포함), 부모 Application 없음, CHILD 부모가 Well Known App이 아님, URL 중복, 유형·부모 불일치 |
 
 계획은 `results/sync_YYYYMMDD_HHMMSS_*/plan.json`에 저장됩니다. `CONFLICT`가 있으면 메시지를 보고 Excel을 고친 뒤 다시 확인합니다.
 
@@ -413,7 +413,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest                        # 처음 한 번
-python3 -m pytest -q                                 # 81 passed, 4 subtests passed
+python3 -m pytest -q                                 # 89 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools    # 출력 없으면 정상
 python3 -m netscout --version                        # netscout-auto v0.91
 python3 -m netscout pipeline --help                  # --device, --interface가 보임
