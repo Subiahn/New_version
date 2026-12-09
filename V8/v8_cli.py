@@ -64,6 +64,8 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 VERSION_LABEL = f"v{__version__}"
+DEFAULT_ENV_PATH = "config/.env.local"
+LEGACY_ENV_PATH = ".env.local"
 
 DEFAULT_TARGETS_YAML = str(Path("config") / "targets.yaml")
 DEFAULT_DETAIL_TARGETS_YAML = str(Path("config") / "detail_targets.yaml")
@@ -241,7 +243,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", required=True, help="필수. YAML config 경로.")
-    parser.add_argument("--env", default=".env.local", help="선택. .env.local 경로.")
+    parser.add_argument(
+        "--env",
+        default=DEFAULT_ENV_PATH,
+        help="선택. 계정 파일 경로. 기본값 config/.env.local (없으면 루트의 .env.local)",
+    )
 
 
 def add_output(parser: argparse.ArgumentParser) -> None:
@@ -498,14 +504,19 @@ def normalize_option_command(argv: list[str]) -> list[str]:
 def resolve_env_path(env_path: str) -> str:
     """현재 위치 또는 프로젝트 루트 기준으로 env 파일 경로를 찾는다.
 
+    `--env`를 생략하면 `config/.env.local`을 찾고, 없으면 v0.87처럼 루트의 `.env.local`을 찾는다.
     `.env.local` 내용은 이 함수에서 읽지 않는다. 실제 credential 로드는 공통 config loader가 담당한다.
     """
-    path = Path(env_path)
-    if path.exists():
-        return str(path)
-    parent_env = PROJECT_ROOT / env_path
-    if parent_env.exists():
-        return str(parent_env)
+    candidates = [env_path]
+    if env_path == DEFAULT_ENV_PATH:
+        candidates.append(LEGACY_ENV_PATH)
+    for candidate in candidates:
+        path = Path(candidate)
+        if path.exists():
+            return str(path)
+        project_path = PROJECT_ROOT / candidate
+        if project_path.exists():
+            return str(project_path)
     return env_path
 
 

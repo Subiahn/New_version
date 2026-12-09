@@ -51,3 +51,16 @@ def test_write_xlsx_stores_formula_like_values_as_text(tmp_path):
     assert hostname.value == rows[0]["Hostname"]  # 값은 그대로 유지된다.
     assert port.value == 443 and port.data_type == "n"
     assert note.value == "-1"
+
+
+def test_env_default_prefers_config_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(v8_cli, "PROJECT_ROOT", tmp_path)
+    (tmp_path / ".env.local").write_text("X=1\n", encoding="utf-8")
+    # config/.env.local이 없으면 루트의 .env.local을 쓴다 (v0.87 호환)
+    assert v8_cli.resolve_env_path(v8_cli.DEFAULT_ENV_PATH) == ".env.local"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / ".env.local").write_text("X=2\n", encoding="utf-8")
+    assert v8_cli.resolve_env_path(v8_cli.DEFAULT_ENV_PATH) == "config/.env.local"
+    # 직접 지정한 경로는 그대로 쓴다
+    assert v8_cli.resolve_env_path("custom.env") == "custom.env"
