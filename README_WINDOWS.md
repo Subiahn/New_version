@@ -1,91 +1,93 @@
-# netscout-auto v0.90 Windows 사용 가이드
+# netscout-auto v0.91 Windows 가이드
 
-Windows PowerShell에서는 `netscout.py`가 있는 `netscout-auto` 폴더에서 실행합니다.
+Windows PowerShell에서 설치하고 첫 실행까지 하는 방법입니다. 실행 절차 전체는 [운영 가이드](OPERATIONS_GUIDE.md)를 따릅니다. 운영 가이드의 예시는 bash 형식이므로 아래 4장의 변환 규칙을 적용하십시오.
 
-## 준비
+## 1. 설치
+
+Python 3.12 (x64)를 기준으로 합니다.
 
 ```powershell
 cd D:\path\to\netscout-auto
+python --version
+python -m pip install -r requirements.txt
+```
+
+인터넷이 안 되는 폐쇄망이면 `pip install`을 생략해도 됩니다. 설치된 패키지가 없으면 `vendor\`에 들어 있는 패키지를 자동으로 씁니다. (`vendor\`의 바이너리 확장은 CPython 3.12 x64용입니다.)
+
+## 2. 설정 파일
+
+```powershell
 Copy-Item .\config\config.example.yaml .\config\config.test.yaml
 Copy-Item .\config\.env.local.example .\config\.env.local
-notepad .\config\config.test.yaml
-notepad .\config\.env.local
-python -m netscout --help
+Copy-Item .\config\hostname_lookup.example.yaml .\config\hostname_lookup.yaml
+notepad .\config\config.test.yaml       # NETSCOUT 주소, 인증 방식, SSL
+notepad .\config\.env.local             # NETSCOUT 계정
+notepad .\config\hostname_lookup.yaml   # 사내 Hostname 조회 사이트
 ```
 
-## Inventory
+각 파일에 넣는 값은 [운영 가이드 2장](OPERATIONS_GUIDE.md#2-처음-준비)을 참고하십시오.
+
+## 3. 순수 Inventory 준비
 
 ```powershell
-python -m netscout inventory --config .\config\config.test.yaml --env .\config\.env.local --output-dir .\output
+python -m netscout inventory --config .\config\config.test.yaml --env .\config\.env.local --output-dir .\output --output-file pure_inventory.xlsx
+Copy-Item ".\output\$(Get-Date -Format yyyyMMdd)\00_inventory\pure_inventory.xlsx" .\pure_xlsx\pure_inventory.xlsx
 ```
 
-## Application 등록 동기화
+## 4. 운영 가이드의 bash 예시를 PowerShell로 바꾸는 규칙
+
+| bash | PowerShell |
+|---|---|
+| `python3` | `python` |
+| `./config/...` | `.\config\...` |
+| `CONF="--config ... --env ..."` | `$CONF = @("--config", ".\config\config.test.yaml", "--env", ".\config\.env.local")` |
+| `$CONF` (명령 안에서) | `@CONF` |
+| `DAY=$(date +%Y%m%d)` | `$DAY = Get-Date -Format yyyyMMdd` |
+| `read -s NETSCOUT_PASSWORD && export NETSCOUT_PASSWORD` | `$env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"` |
+| 줄 이어쓰기 `\` | 줄 이어쓰기 `` ` `` |
+
+PowerShell은 `$CONF`를 문자열 하나로 넘기기 때문에 배열로 정하고 `@CONF`로 넘겨야 합니다.
+
+## 5. 확인과 첫 실행
 
 ```powershell
-python .\tools\registration\make_registration.py --input .\hostname_lookup.xlsx --output .\registration.xlsx
+python -m netscout --version
+python -m pytest -q                  # 선택: 자동 테스트 (네트워크 호출 없음)
+
+python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local --dry-run
+python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local
+```
+
+단계별 실행 예 (Device/Interface 하나):
+
+```powershell
+$CONF = @("--config", ".\config\config.test.yaml", "--env", ".\config\.env.local")
+$DAY = Get-Date -Format yyyyMMdd
+python -m netscout top @CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --duration LAST_7_DAYS --top-n 50 --output-dir .\output
+python -m netscout detail @CONF --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --application TCP_OTHER --duration LAST_7_DAYS --output-dir .\output
+python -m netscout extract-candidates --detail-root .\output\$DAY\03_detail\TCP_OTHER --output .\output\$DAY\04_candidates\TCP_OTHER\ip_port_candidates.xlsx --yaml-output .\output\$DAY\04_candidates\TCP_OTHER\ip_port_candidates.yaml
+python -m netscout hostname-lookup --input .\output\$DAY\04_candidates\TCP_OTHER\ip_port_candidates.yaml --config .\config\hostname_lookup.yaml
+```
+
+등록 (계획 확인 → 승인 후 `--apply`):
+
+```powershell
+python .\tools\registration\make_registration.py --input .\output\$DAY\05_hostname\TCP_OTHER\hostname_lookup.xlsx --output .\output\$DAY\05_hostname\TCP_OTHER\registration_review.xlsx
 $env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"
-python .\tools\registration\netscout_sync.py --input .\registration.xlsx --base-url https://NETSCOUT:8443 --username dummy-user --ca-file .\internal-ca.pem
-# 계획을 검토한 뒤 실제 반영이 필요할 때만 마지막에 --apply 추가
+python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
 ```
 
-기본 실행은 조회와 계획 생성만 수행합니다. `--apply` 실행은 계획 확인 후 `SYNC`를 정확히 입력해야 POST/PUT을 수행합니다. 테스트용 자체 서명 인증서라면 `--ca-file` 대신 `--insecure`를 사용할 수 있습니다.
+전체 절차는 [운영 가이드 5~6장](OPERATIONS_GUIDE.md#5-방법-b-단계별-실행)을 참고하십시오.
 
-## Top N
+## 6. Windows에서 자주 나는 오류
 
-```powershell
-python -m netscout top --config .\config\config.test.yaml --env .\config\.env.local --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --duration LAST_7_DAYS --top-n 50 --output-dir .\output
-```
+| 증상 | 조치 |
+|---|---|
+| `No module named netscout` | `netscout.py`가 있는 폴더에서 실행 |
+| `Config file not found` | `.\config\...` 경로 확인 |
+| `Permission denied` / 파일 저장 실패 | 결과 Excel이 열려 있으면 닫고 다시 실행 |
+| 인자 오류 (`unrecognized arguments`) | `$CONF` 대신 배열 + `@CONF` 사용 |
+| 계정 확인 | `Get-Content .\config\.env.local \| Select-String '^NETSCOUT_USERNAME='` (비밀번호 줄은 출력하지 않음) |
+| 포트 연결 확인 | `Test-NetConnection NETSCOUT_HOST -Port 8443` |
 
-## Detail 대상 YAML
-
-```powershell
-python -m netscout detail-targets-yaml --top-xlsx .\output\YYYYMMDD\01_top\TopN파일.xlsx --detail-top-n 50 --limit 1000
-```
-
-## Detail Batch
-
-```powershell
-python -m netscout run-detail-targets --config .\config\config.test.yaml --env .\config\.env.local --targets .\output\YYYYMMDD\02_targets\detail_targets.yaml --output-dir .\output --default-duration LAST_7_DAYS
-```
-
-## IP/Port 후보 생성
-
-```powershell
-python -m netscout postprocess --date-root .\output\YYYYMMDD --targets-yaml .\output\YYYYMMDD\02_targets\detail_targets.yaml
-```
-
-## Hostname 조회 포함 실행
-
-```powershell
-python -m netscout postprocess --date-root .\output\YYYYMMDD --targets-yaml .\output\YYYYMMDD\02_targets\detail_targets.yaml --applications HTTPS --hostname-lookup --hostname-config .\config\hostname_lookup.yaml
-```
-
-## Hostname 조회만 실행
-
-```powershell
-python -m netscout hostname-lookup --input .\output\YYYYMMDD\04_candidates\HTTPS\ip_port_candidates.yaml --config .\config\hostname_lookup.yaml
-```
-
-## 단일 Detail 폴더 후보 추출
-
-```powershell
-python -m netscout extract-candidates --detail-root .\output\YYYYMMDD\03_detail\HTTPS --targets-yaml .\output\YYYYMMDD\02_targets\detail_targets.yaml --output .\output\YYYYMMDD\04_candidates\HTTPS\ip_port_candidates.xlsx --yaml-output .\output\YYYYMMDD\04_candidates\HTTPS\ip_port_candidates.yaml --applications HTTPS
-```
-
-## 결과 구조
-
-```text
-output\YYYYMMDD\
-  00_inventory\
-  01_top\
-  02_targets\
-  03_detail\
-  04_candidates\
-  05_hostname\
-  run_summary.txt
-```
-
-## 보안
-
-- `.env.local`은 공유하지 않습니다.
-- 비밀번호, token, cookie는 문서/로그/Excel에 기록하지 않습니다.
+그 밖의 오류는 [운영 가이드 8장](OPERATIONS_GUIDE.md#8-오류-대응)을 참고하십시오.

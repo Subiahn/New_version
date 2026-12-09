@@ -1,103 +1,69 @@
-# netscout-auto v0.90 Ubuntu 사용 가이드
+# netscout-auto v0.91 Ubuntu 가이드
 
-Ubuntu에서는 `netscout.py`가 있는 `netscout-auto` 폴더에서 실행합니다.
+Ubuntu에서 설치하고 첫 실행까지 하는 방법입니다. 실행 절차 전체는 [운영 가이드](OPERATIONS_GUIDE.md)를 따릅니다.
 
-## 준비
+## 1. 설치
+
+Python 3.12를 기준으로 합니다.
 
 ```bash
 cd ~/netscout-auto
+python3 --version
+
+# 권장: 가상환경
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+인터넷이 안 되는 폐쇄망이면 `pip install`을 생략해도 됩니다. 설치된 패키지가 없으면 `vendor/`에 들어 있는 패키지를 자동으로 씁니다.
+
+## 2. 설정 파일
+
+```bash
 cp ./config/config.example.yaml ./config/config.test.yaml
 cp ./config/.env.local.example ./config/.env.local
-vim ./config/config.test.yaml
-vim ./config/.env.local
-python3 -m netscout --help
+cp ./config/hostname_lookup.example.yaml ./config/hostname_lookup.yaml
+chmod 600 ./config/.env.local
+nano ./config/config.test.yaml       # NETSCOUT 주소, 인증 방식, SSL
+nano ./config/.env.local             # NETSCOUT 계정
+nano ./config/hostname_lookup.yaml   # 사내 Hostname 조회 사이트
 ```
 
-경로는 Linux 형식인 `./config/config.test.yaml`을 사용합니다.
+각 파일에 넣는 값은 [운영 가이드 2장](OPERATIONS_GUIDE.md#2-처음-준비)을 참고하십시오. 경로는 Linux 형식(`./config/...`)으로 씁니다.
 
-## Inventory
+## 3. 순수 Inventory 준비
+
+직접 등록한 Application을 상세 조회에서 빼기 위한 기준 파일입니다. 아무것도 직접 등록하지 않은 NETSCOUT에서 한 번 뽑아 둡니다.
 
 ```bash
-python3 -m netscout inventory --config ./config/config.test.yaml --env ./config/.env.local --output-dir ./output
+python3 -m netscout inventory --config ./config/config.test.yaml --env ./config/.env.local --output-dir ./output --output-file pure_inventory.xlsx
+cp ./output/$(date +%Y%m%d)/00_inventory/pure_inventory.xlsx ./pure_xlsx/pure_inventory.xlsx
 ```
 
-## Application 등록 동기화
+## 4. 확인과 첫 실행
 
 ```bash
-python3 ./tools/registration/make_registration.py --input ./hostname_lookup.xlsx --output ./registration.xlsx
-read -s NETSCOUT_PASSWORD && export NETSCOUT_PASSWORD
-python3 ./tools/registration/netscout_sync.py --input ./registration.xlsx --base-url https://NETSCOUT:8443 --username dummy-user --ca-file ./internal-ca.pem
-# 계획을 검토한 뒤 실제 반영이 필요할 때만 마지막에 --apply 추가
+python3 -m netscout --version
+python3 -m pytest -q                 # 선택: 자동 테스트 (네트워크 호출 없음)
+
+# 대상만 확인 (Top/Detail/Hostname 조회 안 함)
+python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local --dry-run
+# 전체 실행
+python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.env.local
 ```
 
-기본 실행은 읽기 전용이며 실제 적용에는 `--apply`와 `SYNC` 확인이 필요합니다.
+대상을 골라가며 실행하는 방법과 Application 등록은 [운영 가이드 5~6장](OPERATIONS_GUIDE.md#5-방법-b-단계별-실행)을 참고하십시오.
 
-## Top N
+## 5. Ubuntu에서 자주 나는 오류
 
-```bash
-python3 -m netscout top --config ./config/config.test.yaml --env ./config/.env.local --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --duration LAST_7_DAYS --top-n 50 --output-dir ./output
-```
+| 증상 | 조치 |
+|---|---|
+| `No module named netscout` | `netscout.py`가 있는 폴더에서 실행 |
+| `ModuleNotFoundError` | `source .venv/bin/activate` 후 `python -m pip install -r requirements.txt` |
+| `Config file not found` | `.\config\...`가 아니라 `./config/...` |
+| `Permission denied` | 결과 폴더 권한 확인(`id`, `ls -la`). 프로젝트 전체에 `chmod 777`은 쓰지 않음 |
+| Docker 권한 오류 (Hostname Lab) | 현재 사용자의 Docker 권한 확인. `sudo`를 섞어 쓰면 결과 파일 소유자가 달라질 수 있음 |
+| 포트 연결 확인 | `nc -vz NETSCOUT_HOST 8443` |
 
-고정 시간 범위:
-
-```bash
-python3 -m netscout top --config ./config/config.test.yaml --env ./config/.env.local --device "DUMMY_DEVICE" --interface "DUMMY_INTERFACE" --start-time 2026-10-07_00:00:00 --end-time 2026-10-14_00:00:00 --resolution NO_RESOLUTION --top-n 50 --output-dir ./output
-```
-
-## Detail 대상 YAML
-
-```bash
-python3 -m netscout detail-targets-yaml --top-xlsx ./output/YYYYMMDD/01_top/TopN파일.xlsx --detail-top-n 50 --limit 1000
-```
-
-## Detail Batch
-
-Dry-run:
-
-```bash
-python3 -m netscout run-detail-targets --config ./config/config.test.yaml --env ./config/.env.local --targets ./output/YYYYMMDD/02_targets/detail_targets.yaml --output-dir ./output --default-duration LAST_7_DAYS --dry-run
-```
-
-실행:
-
-```bash
-python3 -m netscout run-detail-targets --config ./config/config.test.yaml --env ./config/.env.local --targets ./output/YYYYMMDD/02_targets/detail_targets.yaml --output-dir ./output --default-duration LAST_7_DAYS
-```
-
-## IP/Port 후보 생성
-
-```bash
-python3 -m netscout postprocess --date-root ./output/YYYYMMDD --targets-yaml ./output/YYYYMMDD/02_targets/detail_targets.yaml
-```
-
-## Hostname 조회 포함 실행
-
-```bash
-python3 -m netscout postprocess --date-root ./output/YYYYMMDD --targets-yaml ./output/YYYYMMDD/02_targets/detail_targets.yaml --applications HTTPS --hostname-lookup --hostname-config ./config/hostname_lookup.yaml
-```
-
-## Hostname 조회만 실행
-
-```bash
-python3 -m netscout hostname-lookup --input ./output/YYYYMMDD/04_candidates/HTTPS/ip_port_candidates.yaml --config ./config/hostname_lookup.yaml
-```
-
-## 결과 구조
-
-```text
-output/YYYYMMDD/
-  00_inventory/
-  01_top/
-  02_targets/
-  03_detail/
-  04_candidates/
-  05_hostname/
-  run_summary.txt
-```
-
-## 자주 나는 오류
-
-- `No module named netscout`: `netscout.py`가 있는 폴더에서 실행합니다.
-- `Config file not found`: Ubuntu에서는 `.\config\...`가 아니라 `./config/...`를 씁니다.
-- `Missing NETSCOUT_USERNAME or NETSCOUT_PASSWORD`: `.env.local`을 확인합니다.
-- `Permission denied`: Excel 파일이 열려 있거나 output 권한이 없는지 확인합니다.
+그 밖의 오류는 [운영 가이드 8장](OPERATIONS_GUIDE.md#8-오류-대응)을 참고하십시오.

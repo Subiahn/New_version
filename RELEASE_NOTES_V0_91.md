@@ -26,7 +26,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 - `tools/oracle_query_hostname.py`, Oracle 설정 예시(`config/oracle_hostname*.yaml`, `tnsnames*.ora`, `*.password.example`),
   Oracle XE 11g Docker Lab(`docker/oracle11g-lab/`)을 제거했습니다.
 - Oracle Instant Client / SQL*Plus는 더 이상 필요하지 않습니다.
-- v0.90 당시 기록 문서(v0.90 릴리스 노트, E2E 보고서, 설계 노트, v0.87→v0.90 업그레이드 가이드)에는 Oracle 내용이 남아 있습니다. 이 문서들은 v0.90 기준 기록입니다.
+- Hostname 설정 예시에서 이 도구가 읽지 않던 `require_td_align_center` 키를 뺐습니다. (`hostname-lookup`은 표의 모든 `<td>`를 셉니다. 기존 설정은 그대로 동작합니다.)
 
 ## Application 등록 도구 수정
 
@@ -58,11 +58,6 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 - **변경:** `data_auth_type`(지정하지 않으면 `auth_type`)에 따라 Basic Auth 또는 NSSESSIONID cookie를 보냅니다.
   기본값은 `basic`이라서 기존 설정은 그대로 동작합니다.
 
-### 3. NSSESSIONID 재발급 후에도 예전 토큰을 쓰던 문제
-- **이전:** 새 토큰을 env 파일에 저장해도, 이미 환경변수에 들어 있던 예전 토큰이 계속 쓰였습니다.
-  재발급할 때 config 옆에 임시 YAML 파일도 만들었습니다.
-- **변경:** 새로 발급한 토큰이 바로 적용됩니다. 임시 파일은 만들지 않고, 토큰 파일 권한은 600(소유자만 읽기/쓰기, Linux/macOS)으로 설정합니다.
-
 ## 안정성 / 보안 개선
 
 - **자동 재시도 + 연결 재사용:** 연결 실패나 HTTP 502/503/504가 나면 최대 3번까지 짧은 간격(backoff)으로 다시 시도합니다.
@@ -74,6 +69,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 ## CLI
 
+- `--env`를 생략하면 `config/.env.local`을 먼저 찾고, 없으면 루트의 `.env.local`을 찾습니다. (이전: 루트만 찾음. 문서는 `config/.env.local` 기준)
 - `--version` 추가: `python -m netscout --version` → `netscout-auto v0.91`
 - `--debug`를 명령 앞뒤 어디에 붙여도 동작합니다. (예: `python -m netscout --top ... --debug`)
 - `--debug --top ...`처럼 플래그형 명령이 맨 앞이 아니어도 인식합니다.
@@ -82,13 +78,26 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 ## 개발 환경
 
-- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 72개, 네트워크 호출 없이 실행됩니다.
+- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 69개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
 - GitHub Actions CI 추가: Ubuntu / Windows × Python 3.12 / 3.13에서 `ruff check`와 `pytest`를 실행합니다.
-- 어디서도 참조하지 않는 `tools/hostname_lookup_old.py`를 `legacy/`로 옮겼습니다.
+
+## 정리 (삭제한 파일)
+
+어디서도 실행되지 않는 코드와, 새 운영 가이드로 대체된 문서를 지웠습니다. 필요하면 Git 기록에서 볼 수 있습니다.
+
+- 코드: 예전 CLI `src/netscout_automation/cli.py`와 그것만 쓰던 모듈(`unified_report`, `tcp_other`, `registration_candidates`, `data_probe`, `raw_inspection`, `exporters`), 호출되지 않던 `token_manager.py`, 중복 Hostname 도구(`tools/lookup_hostname.py`, `tools/hostname_lookup_from_candidates.py`), `tools/hostname_lookup_old.py`, 빈 예약 폴더 `tools/nca/`
+- 문서: v0.87·v0.88·v0.90 설계 노트, v0.90 수동 검증·E2E·파일명 테스트 가이드, v0.90 릴리스 노트·검증 결과
+- 이동·이름 변경: `.env.local.example` → `config/.env.local.example`, `DEPENDENCIES_V0_90.md` → `DEPENDENCIES.md`, `UPGRADE_GUIDE_V087_TO_V090.md` → `UPGRADE_GUIDE_V087_TO_V091.md`
+
+## 문서
+
+- [운영 가이드](OPERATIONS_GUIDE.md)를 전체 운영 기준 문서로 새로 썼습니다: 준비, `pipeline`, 단계별 실행(1~5단계), 등록, 재개, 오류 대응, 검증 체크리스트.
+- README는 개요·빠른 시작·문서 안내로 줄이고, Ubuntu/Windows 가이드는 설치와 첫 실행 중심으로 정리했습니다.
+- tools·등록 도구·Hostname Lab 문서를 실제 옵션과 결과 경로에 맞게 고쳤습니다.
 
 ## 업그레이드
 
-기존 v0.90 폴더에 덮어써도 됩니다. 설정 파일(`config/*.yaml`, `.env.local`)은 바꿀 필요가 없습니다.
+새 폴더에 설치하고 설정 파일만 옮깁니다. 자세한 방법은 [v0.87 → v0.91 업그레이드 가이드](UPGRADE_GUIDE_V087_TO_V091.md)를 참고하십시오. 설정 파일 형식은 바뀌지 않았습니다.
 
 ```bash
 python3 -m netscout --version
@@ -97,6 +106,5 @@ python3 -m pytest -q
 
 ## 이번 버전에서 하지 않은 것
 
-- `src/netscout_automation/cli.py`와 이 파일에서만 쓰는 모듈(`unified_report`, `tcp_other`, `registration_candidates`, `data_probe`, `raw_inspection`)은
-  `python -m netscout`에서 호출되지 않는 이전 CLI입니다. 지금은 그대로 두었고, 인증 수정(위 2번)만 같이 반영했습니다.
 - 등록 도구(`tools/registration/`)는 안전을 위해 별도 클라이언트를 쓰는 구조를 그대로 유지했습니다.
+- IP/Port 후보에는 출발지와 목적지 IP가 모두 들어갑니다(기존 동작 유지).

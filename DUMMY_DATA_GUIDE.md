@@ -19,7 +19,7 @@
 ## 초기 설정
 
 ```powershell
-Copy-Item .\.env.local.example .\config\.env.local
+Copy-Item .\config\.env.local.example .\config\.env.local
 Copy-Item .\config\config.example.yaml .\config\config.test.yaml
 Copy-Item .\config\hostname_lookup.example.yaml .\config\hostname_lookup.yaml
 ```
@@ -58,7 +58,7 @@ python -m netscout inventory `
 
 ```powershell
 git status --short
-git ls-files | Select-String -Pattern "\.env.local$|config.test.yaml$|hostname_lookup.yaml$|output/|results/"
+git ls-files | Select-String -Pattern "\.env.local$|config.test.yaml$|hostname_lookup.yaml$|output/|results/|pure_xlsx/|validation_runs/" | Select-String -NotMatch "\.gitkeep$"
 ```
 
 두 번째 명령에 실제 파일이 나오면 커밋하지 않는다.

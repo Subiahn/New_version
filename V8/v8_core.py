@@ -1,14 +1,11 @@
-"""NETSCOUT Automation v0.86 핵심 로직.
+"""NETSCOUT Automation 핵심 로직 (Inventory / Top N / Detail / 출력 경로).
 
-v0.86은 V8.1/V8.5 계열의 Inventory/Top/Detail 기능은 유지하고, 사용자가 V55_TEST에서
-확인한 APPLICATION raw 응답 구조를 기준으로 트래픽 분석을 수행한다.
-
-주요 흐름은 세 가지다.
+주요 흐름:
 
 1. Inventory: Config API로 Application / Device / Interface 목록을 조회한다.
 2. Top N: Device / Interface 기준 APPLICATION 트래픽을 조회해 bitRate 기준 Top N을 만든다.
 3. Detail: Top N에서 고른 Application의 Source/Destination IP와 Port 상세를 조회한다.
-4. Output: 실행 날짜 기준 `output/YYYYMMDD/<stage>` 구조로 결과를 저장한다.
+4. Output: `output/YYYYMMDD/<단계>`(pipeline은 `output/YYYYMMDD/pipeline_HHMMSS/<단계>`) 구조로 저장한다.
 """
 
 from __future__ import annotations
@@ -2034,7 +2031,7 @@ def resolve_output_path(output_dir: str | Path | None, output_file: str | None, 
 
 
 def staged_output_path(output_dir: str | Path | None, stage: str, output_file: str | None, prefix: str) -> Path:
-    """v0.86 날짜/단계 폴더 구조에 맞는 output 파일 경로를 만든다."""
+    """output/YYYYMMDD/<단계> 구조에 맞는 output 파일 경로를 만든다."""
     filename = output_file or f"{prefix}_{timestamp_text()}.xlsx"
     return stage_output_dir(output_dir, stage) / filename
 
@@ -2055,7 +2052,7 @@ def date_root_from_output_dir(output_dir: str | Path | None) -> Path:
 
 
 def append_run_summary(output_dir: str | Path | None, message: str) -> None:
-    """v0.86 날짜 root 아래 run_summary.txt에 실행 이력을 남긴다."""
+    """날짜(또는 pipeline 실행) root 아래 run_summary.txt에 실행 이력을 남긴다."""
     summary_dir = date_root_from_output_dir(output_dir)
     summary_path = summary_dir / "run_summary.txt"
     line = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {message}\n"
