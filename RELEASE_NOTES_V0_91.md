@@ -78,7 +78,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 ## 개발 환경
 
-- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 69개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
+- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 70개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
 - GitHub Actions CI 추가: Ubuntu / Windows × Python 3.12 / 3.13에서 `ruff check`와 `pytest`를 실행합니다.
 
 ## 정리 (삭제한 파일)

@@ -82,7 +82,7 @@ v0.90 → v0.91:
 
 ```powershell
 cd C:\netscout-automation\netscout-auto_v0.91
-python -m pytest -q                 # 69 passed, 4 subtests passed
+python -m pytest -q                 # 70 passed, 4 subtests passed
 python -m compileall -q netscout.py src V8 tools
 python -m netscout --version        # netscout-auto v0.91
 python -m netscout pipeline --config .\config\config.test.yaml --env .\config\.env.local --dry-run

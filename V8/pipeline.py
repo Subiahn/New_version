@@ -136,12 +136,13 @@ def find_pure_inventory(explicit: Path | None) -> Path:
         if not path.is_file():
             raise PipelineError(f"순수 Inventory 파일이 없습니다: {path}")
         return path
-    folders = list(dict.fromkeys([Path(PURE_INVENTORY_DIR_NAME).resolve(), (PROJECT_ROOT / PURE_INVENTORY_DIR_NAME).resolve()]))
+    # 실행 위치의 pure_xlsx/를 먼저 보고, 거기에 파일이 없을 때만 프로젝트 폴더의 pure_xlsx/를 본다.
     files: list[Path] = []
-    for folder in folders:
+    for folder in dict.fromkeys([Path(PURE_INVENTORY_DIR_NAME).resolve(), (PROJECT_ROOT / PURE_INVENTORY_DIR_NAME).resolve()]):
         if folder.is_dir():
-            files.extend(sorted(p for p in folder.glob("*.xlsx") if not p.name.startswith("~$")))
-    files = list(dict.fromkeys(files))
+            files = sorted(p for p in folder.glob("*.xlsx") if not p.name.startswith("~$"))
+        if files:
+            break
     if len(files) == 1:
         return files[0]
     if not files:

@@ -24,6 +24,8 @@ def servers():
 @pytest.fixture
 def workspace(tmp_path, monkeypatch, servers):
     monkeypatch.chdir(tmp_path)
+    # 운영 폴더의 실제 pure_xlsx/가 테스트에 섞이지 않게 프로젝트 위치도 임시 폴더로 바꾼다.
+    monkeypatch.setattr(pipeline, "PROJECT_ROOT", tmp_path / "project")
     pure = tmp_path / "pure_xlsx"
     pure.mkdir()
     workbook = Workbook()
@@ -164,3 +166,18 @@ def test_run_root_detection():
     assert v8_core.stage_output_dir(Path("output/20261209/pipeline_003721"), "01_top") == Path(
         "output/20261209/pipeline_003721/01_top"
     )
+
+
+def test_pure_inventory_in_working_dir_wins_over_project(tmp_path, monkeypatch):
+    project = tmp_path / "project" / "pure_xlsx"
+    project.mkdir(parents=True)
+    (project / "project_pure.xlsx").write_bytes(b"x")
+    work = tmp_path / "work"
+    (work / "pure_xlsx").mkdir(parents=True)
+    monkeypatch.chdir(work)
+    monkeypatch.setattr(pipeline, "PROJECT_ROOT", tmp_path / "project")
+    # 실행 위치에 없으면 프로젝트 폴더의 파일을 쓴다
+    assert pipeline.find_pure_inventory(None).name == "project_pure.xlsx"
+    # 실행 위치에 있으면 그 파일만 본다 (두 폴더를 합쳐 '여러 개'로 판단하지 않음)
+    (work / "pure_xlsx" / "work_pure.xlsx").write_bytes(b"x")
+    assert pipeline.find_pure_inventory(None).name == "work_pure.xlsx"

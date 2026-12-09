@@ -480,7 +480,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest      # 처음 한 번
-python3 -m pytest -q               # 69 passed, 4 subtests passed
+python3 -m pytest -q               # 70 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools
 python3 -m netscout --version      # netscout-auto v0.91
 python3 ./tools/registration/netscout_sync.py --help
