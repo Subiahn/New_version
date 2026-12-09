@@ -1,111 +1,192 @@
 # NETSCOUT Application 등록 도구
 
-Hostname 조회 결과를 보고 NETSCOUT에 Application을 등록하는 독립 도구입니다. `python -m netscout`(조회 전용)과 분리되어 있고, 설정 파일(`config.test.yaml`, `.env.local`)도 읽지 않습니다. 운영 절차 전체는 [운영 가이드 5장](../../OPERATIONS_GUIDE.md#5-application-등록)을 참고하십시오.
+`pipeline`(또는 단계별 명령)의 Hostname 결과를 보고 NETSCOUT에 Application을 등록하는 독립 도구입니다.
+
+- `python -m netscout`(조회 전용)과 분리되어 있고, `config/*.yaml`과 `.env.local`을 읽지 않습니다. 서버와 계정은 명령 옵션으로 줍니다.
+- NETSCOUT에 쓰는 것은 `--apply`를 붙이고 `SYNC`를 입력했을 때뿐입니다. Application 삭제와 기존 IP/Port 제거는 하지 않습니다.
+- 운영 절차 전체는 [운영 가이드 5장](../../OPERATIONS_GUIDE.md#5-application-등록)을 따르고, 이 문서는 입력 규칙과 판정 기준을 자세히 설명합니다.
+
+```text
+hostname.xlsx ─▶ ① make_registration.py ─▶ ② 사람이 입력 후 승인본 저장 ─▶ ③ netscout_sync.py (계획, GET만) ─▶ ④ netscout_sync.py --apply + SYNC ─▶ ⑤ ③ 재실행 → MATCHED
+```
+
+명령은 프로젝트 루트(`netscout.py`가 있는 폴더)에서 실행합니다. 예시는 bash 기준이며, Windows는 `python3` → `python`, `./` → `.\`로 바꿉니다.
 
 ## 구성
 
-- `make_registration.py`: Hostname 조회 Excel을 검토용 Registration Excel로 변환합니다. API를 호출하지 않습니다.
-- `netscout_sync.py`: 현재 Application을 GET으로 조회해 계획을 만들고, 선택적으로 적용합니다.
-- `registration_rules.py`: 입력값 검증과 XML 생성 규칙입니다.
-- `sync_planner.py`: `CREATE`, `MATCHED`, `ADD_IP`, `ADD_PORT`, `CONFLICT`를 판정합니다.
-- `netscout_api.py`: 등록 도구 전용 Config API 클라이언트입니다.
-- `tests/`: 등록 도구 전용 자동 테스트입니다.
+| 파일 | 역할 |
+| ---- | ---- |
+| `make_registration.py` | Hostname Excel → 검토용 등록 Excel. API 호출 없음 |
+| `netscout_sync.py` | 현재 Application을 GET으로 조회해 계획을 만들고, `--apply`면 적용 |
+| `registration_rules.py` | 입력값 검증, 같은 이름 행 합치기, XML 생성 |
+| `sync_planner.py` | `CREATE` / `MATCHED` / `ADD_IP` / `ADD_PORT` / `CONFLICT` 판정 |
+| `netscout_api.py` | 등록 도구 전용 Config API 클라이언트 |
+| `tests/` | 등록 도구 자동 테스트 |
 
-## 1. 등록 Excel 만들기
+## 1. 등록 검토 Excel 만들기 (API 호출 없음)
 
-프로젝트 루트에서 실행합니다.
-
-```powershell
-python .\tools\registration\make_registration.py `
-  --input .\output\YYYYMMDD\05_hostname\TCP_OTHER\hostname_lookup.xlsx `
-  --output .\output\YYYYMMDD\05_hostname\TCP_OTHER\registration_review.xlsx
+```bash
+mkdir -p ./validation_runs
+python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_HHMMSS/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_YYYYMMDD.xlsx
 ```
 
-- 입력 Excel에서 `IP`, `Port`, `Hostname` 컬럼이 있는 시트를 찾아, Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. 해당 시트가 여러 개면 `--sheet`로 지정합니다.
-- 모든 행은 `Register = N`으로 시작하고, Application 이름은 자동으로 만들지 않습니다.
-- 선택된 행이 모두 같은 프로토콜이면 `--protocol TCP`(또는 `UDP`)로 미리 채울 수 있습니다.
-- 출력 파일이 이미 있으면 덮어쓰지 않고 멈춥니다(사람이 고친 내용 보호).
+단계별 명령으로 조회했다면 `--input`에 `./output/YYYYMMDD/05_hostname/<APP>/hostname_lookup.xlsx`를 줍니다.
 
-생성된 Excel에서 등록할 행에 아래 값을 입력합니다.
+| 옵션 | 설명 |
+| ---- | ---- |
+| `--input` | (필수) Hostname 결과 Excel. 1행에 `IP`, `Port`, `Hostname` 열이 있는 시트를 찾음 |
+| `--output` | 결과 파일. 생략하면 현재 폴더의 `registration.xlsx`. **이미 있으면 덮어쓰지 않고 멈춤** |
+| `--sheet` | 위 조건을 만족하는 시트가 여러 개일 때 지정 |
+| `--protocol TCP` / `UDP` | 옮겨지는 행이 **모두** 같은 프로토콜일 때만 `Protocol` 칸을 미리 채움 |
+
+동작:
+
+- Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. Hostname이 비었거나 `not found`, `-` 등인 행은 건너뜁니다.
+- 모든 행은 `Register = N`으로 시작하고, `ApplicationName`, `RegistrationType`, `ParentApplication`은 비워 둡니다(자동으로 만들지 않음).
+- 오른쪽의 `Application`, `Hostname`, `Found`, `Site`, `Source URL`, `Error`, `Source Sheet`, `Source Row`는 참고용이고, `Review` 칸에 확인할 내용이 적힙니다.
+- `Register`, `RegistrationType`, `Protocol` 칸은 목록에서 고를 수 있고, 직접 입력할 주요 칸은 노란색으로 표시됩니다.
+- 입력 Excel에 수식이 있으면 멈춥니다. 값으로 저장한 파일을 씁니다.
+
+## 2. Excel 입력 규칙
+
+### 2.1 기본 칸
 
 | 칸 | 입력 값 |
-|---|---|
-| `Register` | 등록할 행은 `Y` |
-| `ApplicationName` | 최대 32자. `` ` ~ ! @ # $ % ^ & * + = \| " ' < > ? `` 문자 불가 |
-| `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래), `URL` |
-| `ParentApplication` | SBA/WKA: `TCP`·`UDP`·`SCTP` / CHILD: 기존 앱 / URL: `HTTP`·`HTTPS` |
-| `Protocol` | `TCP` 또는 `UDP`. SBA/WKA는 `ParentApplication`과 같아야 함 |
-| `IP`, `Port` | 유형별로 아래 표대로 입력 |
+| -- | ------- |
+| `Register` | `Y`면 등록 대상. `N`이나 빈 칸은 무시. 그 밖의 값은 오류 |
+| `ApplicationName` | 최대 32자. `` ` ~ ! @ # $ % ^ & * + = \| \ " ' < > ? `` 문자 불가. 대소문자만 다른 이름은 같은 이름으로 봄 |
+| `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래 Host), `URL` |
+| `ParentApplication` | SBA/WKA: `TCP`·`UDP`·`SCTP` / CHILD: NETSCOUT에 있는 앱(예: `HTTPS`. `TCP`·`UDP`·`SCTP`·`IP`는 불가) / URL: `HTTP`·`HTTPS` |
+| `Protocol` | SBA/WKA는 `ParentApplication`과 같은 값(`TCP`·`UDP`·`SCTP`) |
+| `IP`, `Port` | 유형별로 2.2 표대로 입력 |
+| `Description`, `ApplicationGroup`, `ApplicationTag` | 선택. URL 유형은 `Description`을 쓸 수 없음. `ApplicationTag`는 최대 1024자 |
 
-| 유형 | `IP` | `Port` | 그 밖에 |
-|---|---|---|---|
-| `SBA` | 필수 (IP 또는 CIDR) | 필수 (`443`, `8080-8090` 등) | 선택: `ClientAddresses`, `ClientPortRange` |
-| `WKA` | 비워 둠 | 필수 (포트 1개) | |
-| `CHILD` | 필수 (Host 주소) | 선택 (추가 포트) | |
-| `URL` | 선택 (IPv4는 단일 IP만) | 비워 둠 | `URLAddress` 필수 (`ParentApplication`과 같은 scheme, 예: `https://...`), `Description`은 비워 둠 |
+값 형식:
 
-같은 `ApplicationName`의 행들은 하나의 Application으로 합쳐집니다.
+- **IP**: 단일 IP 또는 CIDR(`10.1.1.0/24`). 여러 개는 쉼표로 구분합니다(SBA 최대 63개). CIDR은 네트워크 주소로 적습니다(`10.1.1.5/24`는 오류).
+- **Port**: `443`, `8080-8090`, `443,8443`처럼 1~65535 범위로 적습니다. **Hostname 결과의 Port가 `0`(알 수 없음)이면 실제 포트로 고쳐야** 합니다. 그대로 두면 계획 단계에서 오류가 납니다.
 
-## 2. 계획만 확인하기
+### 2.2 유형별 입력
 
-비밀번호는 명령행 인수나 파일에 저장하지 않고 환경변수로 전달합니다.
+| 유형 | `IP` | `Port` | 추가로 쓸 수 있는 칸 |
+| ---- | ---- | ------ | -------------------- |
+| `SBA` | 필수 | 필수 | `ClientAddresses`(IPv4만, 최대 32개), `ClientPortRange`(`ClientAddresses`가 있을 때만) |
+| `WKA` | 비워 둠 | 필수, 포트 1개 | `Logged`, `ResponseTime`, `Session`, `RecordingType`, `RecordingSize`, `Parameter`, `ErrorCodeFormat`, 응답시간 경계 5칸 |
+| `CHILD` | 필수 (Host 주소) | 선택 (추가 포트) | WKA와 같음 |
+| `URL` | 선택 (IPv4는 단일 IP만) | 비워 둠 | `URLAddress`(필수, `ParentApplication`과 같은 scheme. 예: `https://...`), `ExactMatch`(`true`/`false`), `ErrorCodeFormat` |
+
+WKA/CHILD 추가 칸의 허용 값:
+
+| 칸 | 값 |
+| -- | -- |
+| `Logged` | `Server`, `Client-Server`, `None`, `Reserved` |
+| `ResponseTime`, `Session` | `Enabled`, `Disabled` |
+| `RecordingType` | `Default`, `Full`, `None`, `Full Optimized`, `Custom` (`Custom`이면 `RecordingSize` 0~65535 필수) |
+| `ErrorCodeFormat` | `ASCII`, `Decimal`, `Default`, `HEX` |
+| `Fast`, `Expected`, `Degraded`, `ServiceLevel`, `Availability` | 응답시간 경계. 쓰려면 다섯 칸 모두 0 이상의 정수, 오름차순 |
+
+유형에 없는 칸에 값을 넣으면 `Unsupported option` 오류로 멈춥니다.
+
+### 2.3 같은 이름의 여러 행
+
+같은 `ApplicationName`의 행들은 Application 하나로 합쳐집니다. 이때 **IP(CHILD는 Host 주소)만 합쳐지고, Port를 포함한 나머지 칸은 모든 행이 같아야** 합니다. Port가 다르면 `same name has different settings/ports` 오류가 납니다. 같은 서버에 포트가 여러 개면 한 행의 `Port`에 `443,8443`처럼 적습니다.
+
+### 2.4 승인본 저장
+
+검토본은 그대로 두고, 입력을 마친 파일을 새 이름으로 저장합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx`. 수식 없이 값만 넣습니다. 이 도구는 `Registration` 시트(없으면 첫 시트)를 읽습니다.
+
+## 3. 계획 확인 (NETSCOUT에 GET만)
+
+```bash
+read -s NETSCOUT_PASSWORD && export NETSCOUT_PASSWORD
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file ./internal-ca.pem
+```
 
 ```powershell
 $env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"
-
-python .\tools\registration\netscout_sync.py `
-  --input .\registration.xlsx `
-  --base-url https://test-server.example.com:8443 `
-  --username dummy-user `
-  --insecure
+python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
 ```
 
-`--apply`가 없으면 GET 조회와 계획 파일 생성만 수행합니다. 사내 CA 파일이 있으면 `--insecure` 대신 `--ca-file .\internal-ca.pem`을 권장합니다. 사용자 이름/비밀번호 인증과 서버 인증서 검증은 서로 다른 기능이므로, 인증서 검증 설정은 별도로 선택해야 합니다.
+| 옵션 | 설명 |
+| ---- | ---- |
+| `--input` | (필수) 승인본 Excel |
+| `--base-url` | (필수) `https://호스트:포트`만. 경로·계정·쿼리를 넣으면 오류 |
+| `--username` | (필수) 등록 권한이 있는 계정. 비밀번호는 환경변수 `NETSCOUT_PASSWORD`, 없으면 실행 중에 입력받음 (명령행·파일에 적지 않음) |
+| `--ca-file` | 사내 CA 인증서 파일. 권장 |
+| `--insecure` | 인증서 검증 끔. 자체 서명 인증서인 **테스트 서버에서만** |
+| `--apply` | 4장. 없으면 계획만 |
 
-판정 의미:
+Excel 입력이 규칙에 맞지 않으면 NETSCOUT를 조회하기 전에 `ERROR: Row N: ...`으로 멈춥니다. 해당 행을 고치고 다시 실행합니다.
 
-- `CREATE`: 같은 이름의 Application이 없어 신규 생성 대상
-- `MATCHED`: 이름, IP, 포트 등 관리 대상 값이 이미 일치
-- `ADD_IP`: 기존 Application에 새 IP만 합집합으로 추가
-- `ADD_PORT`: 기존 Application에 새 포트만 합집합으로 추가
-- `CONFLICT`: 아래 중 하나에 해당해 자동 적용하지 않는 항목
-  - 다른 Application(NETSCOUT에 이미 있는 것)과 서버/호스트 주소가 겹침
-  - 같은 입력 Excel 안의 앞쪽 Application과 서버/호스트 주소가 겹침
-  - 신규 Application의 ParentApplication이 NETSCOUT에 없음 (TCP/UDP/SCTP/IP 제외)
-  - URL Application의 URL이 다른 Application에서 이미 사용 중이거나 같은 파일에 중복
-  - 기존 Application과 유형/부모 등 변경 불가 조건이 불일치
+판정:
 
-동일한 파일을 다시 계획하면 서버 상태가 이미 같을 때 `MATCHED`가 됩니다. 같은 이름에 IP만 추가된 경우에는 기존 IP를 유지한 채 `ADD_IP`가 계획됩니다.
+| 판정 | 의미 |
+| ---- | ---- |
+| `CREATE` | 같은 이름의 Application이 없어 새로 만듦 |
+| `MATCHED` | 이미 같음. 아무것도 하지 않음 |
+| `ADD_IP` | 기존 Application에 새 IP를 추가 (기존 IP 유지) |
+| `ADD_PORT` | 기존 Application에 새 Port를 추가 (기존 Port 유지) |
+| `CONFLICT` | 자동 적용하지 않음. 아래 중 하나 |
 
-## 3. 실제 적용하기
+`CONFLICT`가 되는 경우:
 
-계획 결과와 Excel을 검토한 뒤에만 `--apply`를 추가합니다.
+- NETSCOUT에 있는 다른 Application과 서버/Host 주소가 겹침
+- 같은 Excel 안의 앞쪽 Application과 서버/Host 주소가 겹침
+- 새 Application의 `ParentApplication`이 NETSCOUT에 없음 (`TCP`·`UDP`·`SCTP`·`IP`는 예외)
+- URL이 다른 Application에서 이미 쓰이거나 같은 Excel 안에 중복
+- 기존 Application과 유형·부모 등 바꿀 수 없는 값이 다름
 
-```powershell
-python .\tools\registration\netscout_sync.py `
-  --input .\registration.xlsx `
-  --base-url https://test-server.example.com:8443 `
-  --username dummy-user `
-  --insecure `
-  --apply
+계획은 `results/sync_YYYYMMDD_HHMMSS_<마이크로초>/plan.json`에 저장됩니다. `CONFLICT`는 메시지를 보고 Excel을 고친 뒤 다시 계획을 확인합니다.
+
+## 4. 적용 (`--apply`)
+
+계획에 예상한 판정만 있고 `CONFLICT`가 없을 때, 같은 명령에 `--apply`를 붙입니다.
+
+```bash
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file ./internal-ca.pem --apply
 ```
 
-도구가 보여 주는 계획을 확인한 후 `SYNC`를 정확히 입력해야 적용됩니다. 이 도구는 기존 IP/포트 제거와 Application 삭제를 하지 않습니다. `CONFLICT` 항목도 자동 적용하지 않습니다.
+1. 계획을 다시 조회해 보여줍니다. `CONFLICT`가 하나라도 있으면 `ERROR: Conflicts exist; no changes applied`로 멈추고 아무것도 바꾸지 않습니다. 적용할 것이 없으면 `No changes required.`로 끝납니다.
+2. `Type SYNC to apply the plan:`에 `SYNC`를 정확히 입력해야 적용합니다. 다른 값이면 `Cancelled; no writes performed.`
+3. `CREATE`는 POST, `ADD_IP`/`ADD_PORT`는 `PUT /ng1api/ncm/applications/{name}`으로 보내고, 항목마다 다시 GET으로 확인합니다.
+4. 끝나면 `Applied and verified N change(s)`가 나옵니다.
 
-ADD_IP/ADD_PORT의 PUT 요청은 변경 필드만 보내지 않고 검토·승인된 desired 필드 전체에 기존 값과 신규 값의 합집합을 반영합니다. 이는 nGeniusONE v6.3.4 장비가 PUT에서 `ApplicationType` 등 식별 필드를 요구하는 동작을 반영한 것입니다.
+결과는 같은 `results/sync_*/` 폴더의 `plan.json`, `results.json`, 요청 XML(`0001_CREATE.xml` 등)에 남습니다. 요청이 HTTP 오류로 실패하면 응답이 `last_http_error.txt`에 저장됩니다.
 
-결과는 `results/sync_날짜_시간/` 아래의 `plan.json`, `results.json`, 요청 XML 파일에 저장됩니다.
+| `results.json` 상태 | 의미 |
+| ------------------- | ---- |
+| `VERIFIED` | 적용 후 GET으로 확인 완료 |
+| `FAILED` | POST/PUT 요청 실패 (반영 안 됨) |
+| `WRITTEN_NOT_VERIFIED` | 요청은 성공했지만 재조회 확인 실패. NETSCOUT 화면에서 직접 확인 |
+| `NOT_ATTEMPTED` | 앞 항목 실패로 시도하지 않음 |
 
-적용 중 하나라도 실패하면 그 자리에서 멈춥니다. 이미 적용된 앞쪽 항목은 되돌리지 않으며, `results.json`에 항목별 상태가 남습니다.
+- 하나라도 실패하면 그 자리에서 멈춥니다. 이미 적용한 앞 항목은 되돌리지 않습니다.
+- `ADD_IP`/`ADD_PORT`의 PUT은 바뀐 칸만이 아니라 승인본의 칸 전체에 기존 값과 새 값의 합집합을 담아 보냅니다. nGeniusONE v6.3.4가 PUT에 `ApplicationType` 같은 식별 칸을 요구하기 때문입니다.
 
-- `VERIFIED`: 적용 후 GET으로 확인 완료
-- `FAILED`: POST/PUT 요청이 실패함 (서버에 반영되지 않음)
-- `WRITTEN_NOT_VERIFIED`: 요청은 성공했지만 재조회 검증이 실패함. NETSCOUT 화면에서 직접 확인 필요
-- `NOT_ATTEMPTED`: 앞 항목 실패로 시도하지 않음
+## 5. 적용 후 확인
+
+1. 같은 승인본으로 3장을 다시 실행해 전부 `MATCHED`(`Plan only; 0 applicable change(s)`)인지 확인합니다.
+2. 새로 등록한 Application은 다음 `pipeline`부터 `수동등록`으로 표시되어 Detail에서 빠집니다. 테스트로 만든 Application은 NETSCOUT 화면에서 정리합니다.
+
+## 6. 자주 나는 오류
+
+| 메시지 | 원인 | 조치 |
+| ------ | ---- | ---- |
+| `Output already exists; use a new path ...` | 검토 Excel 이름이 이미 있음 | 새 `--output` 이름 |
+| `Specify --sheet; eligible sheets: ...` | `IP`/`Port`/`Hostname` 시트가 여러 개 | `--sheet` 지정 |
+| `Row N: Invalid ApplicationName ...` | 빈 이름, 32자 초과, 금지 문자 | 2.1대로 수정 |
+| `Row N: Port must be 1-65535` / `Invalid port list/range` | Port `0` 또는 형식 오류 | 실제 포트로 수정 |
+| `Row N: This prototype requires matching TCP/UDP/SCTP ParentApplication and Protocol` | SBA/WKA의 부모와 Protocol이 다름 | 같은 값으로 |
+| `Row N: same name has different settings/ports` | 같은 이름 행의 Port 등이 다름 | 2.3대로 한 행에 Port를 모음 |
+| `Row N: Unsupported option for <유형>: <칸>` | 그 유형에 없는 칸에 값 | 해당 칸 비움 |
+| `Use the new registration template ...` | `RegistrationType`/`ParentApplication` 열이 없는 예전 양식 | `make_registration.py`로 다시 만듦 |
+| `--base-url must be https://host:port ...` | http, 경로 포함 등 | `https://호스트:포트`만 |
+| SSL 오류 | 사내 인증서 | `--ca-file` 지정, 테스트 서버만 `--insecure` |
+| `Conflicts exist; no changes applied` | 계획에 `CONFLICT` | 3장 메시지 확인 후 Excel 수정 |
 
 ## 테스트
 
-```powershell
-python -m pytest -q tools\registration
-python -m compileall -q .\tools\registration
+```bash
+python3 -m pytest -q tools/registration          # 41 passed, 4 subtests passed
+python3 -m compileall -q ./tools/registration
 ```

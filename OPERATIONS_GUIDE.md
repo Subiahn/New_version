@@ -294,10 +294,10 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 | `ApplicationName` | 최대 32자, 특수문자 일부 불가, 기존 이름과 중복 금지 |
 | `RegistrationType` | `SBA`(서버 IP+Port), `WKA`(Port만), `CHILD`(기존 앱 아래), `URL` |
 | `ParentApplication` | SBA/WKA는 `TCP`·`UDP`·`SCTP`, CHILD는 기존 앱(예: `HTTPS`), URL은 `HTTP`·`HTTPS` |
-| `Protocol` | `TCP` 또는 `UDP`. SBA/WKA는 `ParentApplication`과 같아야 함 |
-| `IP`, `Port` | SBA는 IP(또는 CIDR)와 Port 둘 다, WKA는 Port만(IP 비움), CHILD는 IP 필수·Port 선택, URL은 `URLAddress` 입력·Port 비움 ([유형별 상세](tools/registration/README.md#1-등록-excel-만들기)) |
+| `Protocol` | SBA/WKA는 `ParentApplication`과 같은 값 (`TCP`·`UDP`·`SCTP`) |
+| `IP`, `Port` | SBA는 IP(또는 CIDR)와 Port 둘 다, WKA는 Port만(IP 비움), CHILD는 IP 필수·Port 선택, URL은 `URLAddress` 입력·Port 비움 ([유형별 상세](tools/registration/README.md#22-유형별-입력)). Port `0`은 실제 포트로 고침 |
 
-- 같은 `ApplicationName`의 행들은 하나의 Application으로 합쳐집니다.
+- 같은 `ApplicationName`의 행들은 하나의 Application으로 합쳐집니다. IP만 합쳐지고 Port 등 나머지 칸은 같아야 하므로, 포트가 여러 개면 한 행에 `443,8443`처럼 적습니다.
 - 검토본은 그대로 두고 **승인본을 새 이름으로 저장**합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx`
 
 ### 5.3 계획 확인 (NETSCOUT에 GET만)
