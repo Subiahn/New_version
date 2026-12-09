@@ -19,21 +19,100 @@ from registration_rules import parse_response, read_excel, verify, xml_for
 from sync_planner import plan_sync
 
 
+DEFAULT_ENV_PATH = Path('config/.env.local')
+LEGACY_ENV_PATH = Path('.env.local')
+
+
+def read_env_file(path):
+    """KEY=VALUE 형식의 계정 파일을 읽는다 (환경변수는 바꾸지 않음)."""
+    values = {}
+    for line in Path(path).read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if line and not line.startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def read_config(path):
+    import yaml
+    path = Path(path)
+    if not path.is_file():
+        raise ValueError(f'Config file not found: {path}')
+    data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+    return data.get('netscout') or {}
+
+
+def resolve_connection(args, environ=None, ask=getpass.getpass):
+    """서버·인증서·계정을 정한다. 우선순위: 명령 옵션 > --config/--env 파일 > 실행 중 입력.
+
+    - 서버: --base-url > config의 netscout.base_url
+    - 인증서: --ca-file / --insecure > config의 netscout.ca_file / verify_ssl: false
+    - 계정: --username > 계정 파일의 NETSCOUT_SYNC_USERNAME(등록 전용) > NETSCOUT_USERNAME
+    - 비밀번호: 환경변수 NETSCOUT_PASSWORD > 계정 파일에서 위 계정과 짝인 비밀번호 > 입력
+      (--username을 직접 주면 파일의 비밀번호는 쓰지 않는다. 다른 계정의 비밀번호가 섞이지 않게)
+    """
+    environ = os.environ if environ is None else environ
+    netscout = read_config(args.config) if args.config else {}
+    env_path = Path(args.env) if args.env else None
+    if env_path is None and args.config:
+        env_path = DEFAULT_ENV_PATH if DEFAULT_ENV_PATH.is_file() else LEGACY_ENV_PATH if LEGACY_ENV_PATH.is_file() else None
+    if env_path is not None and not env_path.is_file():
+        raise ValueError(f'Env file not found: {env_path}')
+    env_values = read_env_file(env_path) if env_path else {}
+
+    base_url = (args.base_url or str(netscout.get('base_url') or '')).rstrip('/')
+    if not base_url:
+        raise ValueError('Server is not set: use --base-url or --config with netscout.base_url')
+    ca_file = args.ca_file or netscout.get('ca_file') or None
+    insecure = bool(args.insecure)
+    if not args.ca_file and not args.insecure and netscout.get('verify_ssl') is False and not netscout.get('ca_file'):
+        insecure = True
+    if ca_file and insecure and args.insecure:
+        ca_file = None  # 명령 옵션 --insecure가 config의 ca_file보다 우선
+
+    password_key = None
+    if args.username:
+        username, user_source = args.username, '--username'
+    elif env_values.get('NETSCOUT_SYNC_USERNAME'):
+        username, user_source, password_key = env_values['NETSCOUT_SYNC_USERNAME'], f'{env_path} (NETSCOUT_SYNC_USERNAME)', 'NETSCOUT_SYNC_PASSWORD'
+    elif env_values.get('NETSCOUT_USERNAME'):
+        username, user_source, password_key = env_values['NETSCOUT_USERNAME'], f'{env_path} (NETSCOUT_USERNAME)', 'NETSCOUT_PASSWORD'
+    else:
+        raise ValueError('Username is not set: use --username, or --config/--env with NETSCOUT_USERNAME in the env file')
+
+    if environ.get('NETSCOUT_PASSWORD'):
+        password, password_source = environ['NETSCOUT_PASSWORD'], 'environment NETSCOUT_PASSWORD'
+    elif password_key and env_values.get(password_key):
+        password, password_source = env_values[password_key], f'{env_path} ({password_key})'
+    else:
+        password, password_source = ask('NETSCOUT password: '), 'prompt'
+    tls = f'ca-file {ca_file}' if ca_file else 'insecure (no certificate check)' if insecure else 'system CA'
+    summary = f'Server {base_url} | user {username} [{user_source}] | password [{password_source}] | TLS {tls}'
+    if str(netscout.get('auth_type', 'basic')).lower() != 'basic':
+        summary += ' | note: registration always uses basic auth (username/password)'
+    return base_url, username, password, ca_file, insecure, summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', required=True)
-    parser.add_argument('--base-url', required=True)
-    parser.add_argument('--username', required=True)
+    parser.add_argument('--config', help='Use netscout.base_url, verify_ssl, ca_file from this YAML (e.g. config/config.test.yaml)')
+    parser.add_argument('--env', help='Account file. Default with --config: config/.env.local (or .env.local). '
+                        'Uses NETSCOUT_SYNC_USERNAME/PASSWORD if present, else NETSCOUT_USERNAME/PASSWORD')
+    parser.add_argument('--base-url', help='https://host:port (overrides --config)')
+    parser.add_argument('--username', help='Overrides the account file; password then comes from NETSCOUT_PASSWORD or a prompt')
     parser.add_argument('--apply', action='store_true', help='Apply CREATE and additive PUT actions')
-    parser.add_argument('--ca-file')
-    parser.add_argument('--insecure', action='store_true')
+    parser.add_argument('--ca-file', help='CA certificate file (overrides netscout.ca_file)')
+    parser.add_argument('--insecure', action='store_true', help='Skip certificate check (test servers only)')
     args = parser.parse_args()
-    password = os.environ.get('NETSCOUT_PASSWORD') or getpass.getpass('NETSCOUT password: ')
+    base_url, username, password, ca_file, insecure, summary = resolve_connection(args)
+    print(summary)
     out = Path('results') / ('sync_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     out.mkdir(parents=True)
     def http_error(status, body):
         (out / 'last_http_error.txt').write_bytes(body)
-    client = NetscoutClient(args.base_url, args.username, password, args.ca_file, args.insecure, http_error)
+    client = NetscoutClient(base_url, username, password, ca_file, insecure, http_error)
     groups = read_excel(args.input)
     inventory = parse_response(client.get_all())
     plan = plan_sync(groups, inventory)

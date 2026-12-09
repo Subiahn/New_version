@@ -317,19 +317,20 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 
 ### 5.3 계획 확인 (NETSCOUT에 GET만)
 
-이 도구는 `config/*.yaml`과 `.env.local`을 읽지 않습니다. 서버는 `--base-url`(https만), 계정은 `--username`과 환경변수 `NETSCOUT_PASSWORD`로 줍니다(비워 두면 실행 중에 입력받음).
+조회와 같은 설정 파일을 씁니다. `--config`를 주면 서버(`netscout.base_url`)와 인증서 설정(`verify_ssl`, 등록 도구 전용 `ca_file`)을 읽고, 계정은 `config/.env.local`에서 읽습니다.
 
 ```bash
-read -s NETSCOUT_PASSWORD && export NETSCOUT_PASSWORD
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file ./internal-ca.pem
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --config ./config/config.test.yaml
 ```
 
 ```powershell
-$env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"
-python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
+python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" --config .\config\config.test.yaml
 ```
 
-사내 CA 파일이 있으면 `--ca-file`을 쓰고, 자체 서명 인증서인 테스트 서버에서만 `--insecure`를 씁니다.
+- 실행하면 맨 위에 쓰는 서버·계정·인증서 설정이 한 줄로 나옵니다. 운영 서버인지 테스트 서버인지 여기서 확인합니다.
+- **조회 계정에 등록 권한이 없으면** `config/.env.local`에 `NETSCOUT_SYNC_USERNAME`, `NETSCOUT_SYNC_PASSWORD`를 추가합니다. 등록 도구는 이 계정을 먼저 씁니다. 비밀번호를 파일에 두기 싫으면 `NETSCOUT_SYNC_PASSWORD` 줄을 빼면 실행할 때 입력받습니다.
+- 인증서: 사내 CA 파일이 있으면 config에 `ca_file: "./internal-ca.pem"`을 넣거나 `--ca-file`을 줍니다. `verify_ssl: false`인 테스트 서버는 검증 없이 접속합니다.
+- 예전처럼 `--base-url`, `--username`, `--ca-file`/`--insecure`로 직접 줘도 되고, 주면 config보다 우선합니다. 상세는 [등록 도구 README 3장](tools/registration/README.md#3-계획-확인-netscout에-get만).
 
 | 판정 | 의미 |
 | ---- | ---- |
@@ -345,7 +346,7 @@ python .\tools\registration\netscout_sync.py --input ".\validation_runs\registra
 계획에 `CONFLICT`가 없고 예상한 판정만 있을 때 진행합니다. `CONFLICT`가 하나라도 있으면 `--apply`는 아무것도 바꾸지 않습니다.
 
 ```bash
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file ./internal-ca.pem --apply
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --config ./config/config.test.yaml --apply
 ```
 
 계획을 다시 보여준 뒤 `SYNC`를 정확히 입력해야 적용합니다. 적용한 항목마다 다시 GET으로 확인하고 결과를 `results/sync_*/results.json`에 남깁니다.
@@ -413,7 +414,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest                        # 처음 한 번
-python3 -m pytest -q                                 # 89 passed, 4 subtests passed
+python3 -m pytest -q                                 # 98 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools    # 출력 없으면 정상
 python3 -m netscout --version                        # netscout-auto v0.91
 python3 -m netscout pipeline --help                  # --device, --interface가 보임
@@ -517,7 +518,7 @@ echo $?                                              # 0이 아니면 failures �
 - `pipeline`과 단계별 조회 명령은 NETSCOUT를 조회만 합니다. NETSCOUT에 쓰는 것은 `netscout_sync.py --apply` + `SYNC` 입력뿐입니다.
 - `CONFLICT`가 있으면 적용하지 않습니다. 등록 도구는 삭제와 기존 값 제거를 하지 않습니다.
 - `config/.env.local`, `config/config.test.yaml`, `config/hostname_lookup.yaml`, `pure_xlsx/`, `output/`, `results/`, `validation_runs/`는 Git·메일·문서에 넣지 않습니다.
-- 비밀번호, token, cookie는 문서·로그·Excel에 남기지 않습니다. 등록용 비밀번호는 파일이 아니라 실행할 때 입력합니다.
+- 비밀번호, token, cookie는 문서·로그·Excel에 남기지 않습니다. 등록 권한 계정의 비밀번호는 `config/.env.local`(Git에 안 올라감)에 두거나, `NETSCOUT_SYNC_PASSWORD`를 비워 실행할 때 입력합니다.
 - 공개 저장소의 주소, IP, 계정, 장비명은 더미 값입니다([더미 데이터 가이드](DUMMY_DATA_GUIDE.md)).
 
 ## 10. 부록 A. 단계별 명령

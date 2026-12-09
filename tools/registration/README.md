@@ -2,7 +2,7 @@
 
 `pipeline`(또는 단계별 명령)의 Hostname 결과를 보고 NETSCOUT에 Application을 등록하는 독립 도구입니다.
 
-- `python -m netscout`(조회 전용)과 분리되어 있고, `config/*.yaml`과 `.env.local`을 읽지 않습니다. 서버와 계정은 명령 옵션으로 줍니다.
+- `python -m netscout`(조회 전용)과 분리된 도구입니다. 서버·계정은 조회와 같은 `config/config.test.yaml`, `config/.env.local`을 `--config`로 읽거나, 명령 옵션(`--base-url`, `--username`)으로 줍니다(3장).
 - NETSCOUT에 쓰는 것은 `--apply`를 붙이고 `SYNC`를 입력했을 때뿐입니다. Application 삭제와 기존 IP/Port 제거는 하지 않습니다.
 - 운영 절차 전체는 [운영 가이드 5장](../../OPERATIONS_GUIDE.md#5-application-등록)을 따르고, 이 문서는 입력 규칙과 판정 기준을 자세히 설명합니다.
 
@@ -132,24 +132,57 @@ WKA/CHILD 추가 칸의 허용 값:
 
 ## 3. 계획 확인 (NETSCOUT에 GET만)
 
+설정 파일로 (조회와 같은 `config`·계정 파일 사용):
+
+```bash
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --config ./config/config.test.yaml
+```
+
+```powershell
+python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xlsx --config .\config\config.test.yaml
+```
+
+명령 옵션으로 (예전 방식, 그대로 됨):
+
 ```bash
 read -s NETSCOUT_PASSWORD && export NETSCOUT_PASSWORD
 python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file ./internal-ca.pem
 ```
 
-```powershell
-$env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"
-python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
+실행하면 맨 위에 어떤 서버·계정·인증서 설정을 쓰는지 한 줄로 보여줍니다(비밀번호는 출처만 표시).
+
+```text
+Server https://NETSCOUT_HOST:8443 | user DUMMY_ADMIN [config/.env.local (NETSCOUT_SYNC_USERNAME)] | password [config/.env.local (NETSCOUT_SYNC_PASSWORD)] | TLS ca-file ./internal-ca.pem
 ```
 
 | 옵션 | 설명 |
 | ---- | ---- |
 | `--input` | (필수) 승인본 Excel |
-| `--base-url` | (필수) `https://호스트:포트`만. 경로·계정·쿼리를 넣으면 오류 |
-| `--username` | (필수) 등록 권한이 있는 계정. 비밀번호는 환경변수 `NETSCOUT_PASSWORD`, 없으면 실행 중에 입력받음 (명령행·파일에 적지 않음) |
-| `--ca-file` | 사내 CA 인증서 파일. 권장 |
+| `--config` | 설정 YAML. `netscout.base_url`, `netscout.verify_ssl`, `netscout.ca_file`(등록 도구 전용, 선택)을 씀 |
+| `--env` | 계정 파일. `--config`만 주면 `config/.env.local`(없으면 루트 `.env.local`) |
+| `--base-url` | `https://호스트:포트`만. 경로·계정·쿼리를 넣으면 오류. `--config`보다 우선 |
+| `--username` | 계정을 직접 지정. 이때 비밀번호는 환경변수 `NETSCOUT_PASSWORD` 또는 실행 중 입력만 씀 (계정 파일의 비밀번호는 안 씀) |
+| `--ca-file` | 사내 CA 인증서 파일. `netscout.ca_file`보다 우선 |
 | `--insecure` | 인증서 검증 끔. 자체 서명 인증서인 **테스트 서버에서만** |
 | `--apply` | 4장. 없으면 계획만 |
+
+값을 정하는 순서 (앞이 우선):
+
+| 항목 | 순서 |
+| ---- | ---- |
+| 서버 | `--base-url` → config `netscout.base_url` |
+| 인증서 | `--ca-file` / `--insecure` → config `netscout.ca_file` → config `verify_ssl: false`면 검증 끔 → 시스템 CA |
+| 계정 | `--username` → 계정 파일 `NETSCOUT_SYNC_USERNAME` → 계정 파일 `NETSCOUT_USERNAME` |
+| 비밀번호 | 환경변수 `NETSCOUT_PASSWORD` → 계정 파일에서 위 계정과 짝인 값(`NETSCOUT_SYNC_PASSWORD` 또는 `NETSCOUT_PASSWORD`) → 실행 중 입력 |
+
+**등록 전용 계정:** 조회 계정(`NETSCOUT_USERNAME`)에 Application 등록 권한이 없으면, 계정 파일에 등록 권한이 있는 계정을 따로 넣습니다. 그러면 조회는 `NETSCOUT_USERNAME`, 등록은 `NETSCOUT_SYNC_USERNAME`을 씁니다. 파일에 비밀번호를 두고 싶지 않으면 `NETSCOUT_SYNC_PASSWORD` 줄을 빼면 실행할 때 입력받습니다.
+
+```text
+NETSCOUT_SYNC_USERNAME=등록권한계정
+NETSCOUT_SYNC_PASSWORD=비밀번호
+```
+
+`auth_type: nssessionid`를 써도 등록 도구는 항상 계정·비밀번호(basic)로 접속합니다.
 
 Excel 입력이 규칙에 맞지 않으면 NETSCOUT를 조회하기 전에 `ERROR: Row N: ...`으로 멈춥니다. 해당 행을 고치고 다시 실행합니다.
 
@@ -179,7 +212,7 @@ Excel 입력이 규칙에 맞지 않으면 NETSCOUT를 조회하기 전에 `ERRO
 계획에 예상한 판정만 있고 `CONFLICT`가 없을 때, 같은 명령에 `--apply`를 붙입니다.
 
 ```bash
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file ./internal-ca.pem --apply
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --config ./config/config.test.yaml --apply
 ```
 
 1. 계획을 다시 조회해 보여줍니다. `CONFLICT`가 하나라도 있으면 `ERROR: Conflicts exist; no changes applied`로 멈추고 아무것도 바꾸지 않습니다. 적용할 것이 없으면 `No changes required.`로 끝납니다.
@@ -219,13 +252,15 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | `Row N: same name has different settings/ports` | 같은 이름 행의 Port 등이 다름 | 2.3대로 한 행에 Port를 모음 |
 | `Row N: Unsupported option for <유형>: <칸>` | 그 유형에 없는 칸에 값 | 해당 칸 비움 |
 | `Use the new registration template ...` | `RegistrationType`/`ParentApplication` 열이 없는 예전 양식 | `make_registration.py`로 다시 만듦 |
-| `--base-url must be https://host:port ...` | http, 경로 포함 등 | `https://호스트:포트`만 |
+| `--base-url must be https://host:port ...` | http, 경로 포함 등 (config의 `base_url`도 같음) | `https://호스트:포트`만 |
+| `Server is not set` / `Username is not set` | 서버나 계정을 정하지 않음 | `--config`(+ 계정 파일) 또는 `--base-url`, `--username` |
+| `Config file not found` / `Env file not found` | 경로 오류 | 경로 확인 |
 | SSL 오류 | 사내 인증서 | `--ca-file` 지정, 테스트 서버만 `--insecure` |
 | `Conflicts exist; no changes applied` | 계획에 `CONFLICT` | 3장 메시지 확인 후 Excel 수정 |
 
 ## 테스트
 
 ```bash
-python3 -m pytest -q tools/registration          # 55 passed, 4 subtests passed
+python3 -m pytest -q tools/registration          # 64 passed, 4 subtests passed
 python3 -m compileall -q ./tools/registration
 ```

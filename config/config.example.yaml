@@ -2,6 +2,7 @@ netscout:
   base_url: "https://test-server.example.com"
   auth_type: "basic"
   verify_ssl: true
+  # ca_file: "./internal-ca.pem"   # 선택. 등록 도구(netscout_sync.py --config)가 인증서 검증에 사용
   timeout: 30
 
 api:
