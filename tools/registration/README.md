@@ -246,7 +246,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | `No hostname Excel under ...` / `Run folder not found` | `--run-dir` 경로 오류, 또는 `--skip-hostname`으로 실행한 run | run 폴더 경로 확인. Hostname 결과가 없으면 6.2(운영 가이드)대로 먼저 조회 |
 | `Row N: Invalid ApplicationName ...` | 빈 이름, 32자 초과, 금지 문자 | 2.1대로 수정 |
 | `Row N: Port must be 1-65535` / `Invalid port list/range` | Port `0` 또는 형식 오류 | 실제 포트로 수정 |
-| `Row N: SBA/WKA ParentApplication must be TCP, UDP or SCTP` | SBA/WKA의 부모가 다른 값 | `TCP`·`UDP`·`SCTP` 중 하나로 |
+| `Row N: SBA ParentApplication must be TCP, UDP or SCTP, got HTTP ...` | SBA/WKA의 부모로 `HTTP` 같은 앱을 고름 | SBA/WKA는 `TCP`·`UDP`·`SCTP`. 기존 앱(HTTP 등) 아래로 넣으려면 `RegistrationType`을 `CHILD`로 |
 | `Row N: Protocol ... does not match ParentApplication ...` | `Protocol`과 부모가 다름 | `Protocol`을 비우거나 부모와 같게 |
 | 계획에 `CHILD parent must be a Well Known App: ...` | CHILD 부모가 SBA·URL 앱 | `부모 목록` 시트의 앱으로 바꾸거나, 그 서버를 SBA로 등록 |
 | `Row N: same name has different settings/ports` | 같은 이름 행의 Port 등이 다름 | 2.3대로 한 행에 Port를 모음 |

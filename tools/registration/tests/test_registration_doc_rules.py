@@ -65,7 +65,7 @@ class ProtocolOptionalTests(unittest.TestCase):
             self.base(Protocol='TCP')
 
     def test_sba_parent_must_be_transport(self):
-        with self.assertRaisesRegex(ValueError, 'TCP, UDP or SCTP'):
+        with self.assertRaisesRegex(ValueError, 'TCP, UDP or SCTP, got HTTP .*use RegistrationType CHILD'):
             self.base(ParentApplication='HTTP')
 
 

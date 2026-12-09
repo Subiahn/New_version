@@ -55,7 +55,8 @@ def row_fields(d):
     if mode in ('SBA','WKA'):
         # API에는 Protocol 속성이 없고 ParentApplication이 프로토콜을 정한다. Protocol 칸은 비워도 되고, 넣으면 부모와 같아야 한다.
         if parent not in ('TCP','UDP','SCTP'):
-            raise ValueError('SBA/WKA ParentApplication must be TCP, UDP or SCTP')
+            hint = ' (to put it under an existing application such as HTTP/HTTPS, use RegistrationType CHILD)' if parent else ''
+            raise ValueError(f'{mode} ParentApplication must be TCP, UDP or SCTP, got {parent or "(empty)"}{hint}')
         if protocol and protocol != parent:
             raise ValueError(f'Protocol {protocol} does not match ParentApplication {parent} (leave Protocol empty to use the parent)')
     if mode == 'CHILD' and parent in ('TCP','UDP','SCTP','IP'):
