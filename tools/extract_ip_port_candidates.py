@@ -508,11 +508,17 @@ def extract_ip_port_report(
     yaml_output: Path | None = None,
     include_disabled: bool = False,
     applications: str | None = None,
+    detail_files: list[Path] | None = None,
 ) -> tuple[Path, Path | None, dict[str, int]]:
+    """Detail Excel에서 IP/Port 후보를 만든다.
+
+    `detail_files`를 주면 `detail_root`를 뒤지지 않고 그 파일들만 읽는다.
+    (pipeline이 여러 Interface 폴더에 흩어진 같은 Application의 Detail을 모을 때 사용)
+    """
     enabled_keys = enabled_application_keys_from_targets(targets_yaml, include_disabled)
     application_filter = parse_application_filter(applications)
     all_rows: list[dict[str, Any]] = []
-    detail_files = find_detail_files(detail_root)
+    detail_files = list(detail_files) if detail_files is not None else find_detail_files(detail_root)
     for path in detail_files:
         for row in read_detail_rows(path):
             if row_matches_enabled(row, enabled_keys):

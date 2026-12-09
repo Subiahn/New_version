@@ -221,22 +221,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     pipeline = subparsers.add_parser(
         "pipeline",
-        help="전체 자동 실행: Inventory → Top N → 등록 앱 필터 → Detail → IP/Port 후보 → Hostname Excel",
+        help="전체 자동 실행: Inventory → Top N → 등록 앱 표시·제외 → Detail(Top N − 수동등록) → Application별 후보·Hostname",
     )
     add_common(pipeline)
-    pipeline.add_argument("--output-dir", default="output", help="선택. 출력 루트. 결과는 <output-dir>/YYYYMMDD/pipeline_HHMMSS/ 아래에 저장. 기본값 output")
+    pipeline.add_argument("--output-dir", default="output", help="선택. 출력 루트. 결과는 <output-dir>/YYYYMMDD/run_HHMMSS/ 아래에 저장. 기본값 output")
     pipeline.add_argument("--duration", default="LAST_7_DAYS", help="선택. Top/Detail 조회 기간. 기본값 LAST_7_DAYS")
     pipeline.add_argument("--top-n", type=int, default=50, help="선택. Interface별 Top N. 기본값 50")
-    pipeline.add_argument("--detail-top-n", type=int, default=50, help="선택. Interface별 Detail 조회할 상위 Application 수. 기본값 50")
+    pipeline.add_argument("--detail-top-n", type=int, default=0, help="선택. Top N 중 앞에서 몇 개까지만 Detail 대상으로 볼지. 기본값 0(전부). 수동등록은 항상 제외")
     pipeline.add_argument("--limit", type=int, default=1000, help="선택. Detail 조회 최대 row 수. 기본값 1000")
     pipeline.add_argument("--dedup-ip", action="store_true", help="선택. Detail Excel에 IP 중복 제거 시트를 추가한다.")
-    pipeline.add_argument("--device-filter", help="선택. Device Name 부분 문자열로 조회 대상을 줄인다.")
-    pipeline.add_argument("--interface-filter", help="선택. Interface Name 또는 Number로 조회 대상을 줄인다.")
+    pipeline.add_argument("--device", help="선택. --interface와 함께 지정하면 이 Device의 Interface 하나만 실행한다. (이름, alias, IP)")
+    pipeline.add_argument("--interface", help="선택. --device와 함께 지정. Interface 이름, 번호, if번호 중 하나. 여러 개가 맞으면 멈추고 후보를 보여준다.")
     pipeline.add_argument("--pure-inventory", type=Path, help="선택. 순수(초기) Inventory Excel. 기본값: pure_xlsx/ 폴더의 xlsx 1개")
-    pipeline.add_argument("--skip-manual-filter", action="store_true", help="선택. 등록 앱 필터 없이 Top 결과 전체를 Detail 조회한다.")
+    pipeline.add_argument("--skip-manual-filter", action="store_true", help="선택. 등록 앱 제외 없이 Top N 전체를 Detail 조회한다.")
     pipeline.add_argument("--hostname-config", type=Path, default=Path("config") / "hostname_lookup.yaml", help="선택. 사내 Hostname 조회 사이트 설정. 기본값 config/hostname_lookup.yaml")
     pipeline.add_argument("--skip-hostname", action="store_true", help="선택. Hostname 조회 단계를 건너뛴다.")
-    pipeline.add_argument("--dry-run", action="store_true", help="선택. Inventory와 대상 YAML만 만들고 Data API/Hostname 조회는 하지 않는다.")
+    pipeline.add_argument("--dry-run", action="store_true", help="선택. Inventory, 대상 목록, 수동등록 목록만 만들고 Data API/Hostname 조회는 하지 않는다.")
 
     return parser
 
@@ -539,8 +539,8 @@ def run_pipeline_command(args: argparse.Namespace) -> int:
         detail_top_n=args.detail_top_n,
         limit=args.limit,
         dedup_ip=args.dedup_ip,
-        device_filter=args.device_filter,
-        interface_filter=args.interface_filter,
+        device=args.device,
+        interface=args.interface,
         pure_inventory=args.pure_inventory,
         skip_manual_filter=args.skip_manual_filter,
         hostname_config=args.hostname_config,
@@ -549,16 +549,17 @@ def run_pipeline_command(args: argparse.Namespace) -> int:
     )
     result = run_pipeline(settings, options)
     logger.info(
-        "%s pipeline completed targets=%s top_ok=%s top_failed=%s manual_registered_apps=%s "
-        "detail_targets=%s detail_disabled_by_filter=%s detail_ok=%s detail_failed=%s "
+        "%s pipeline completed interfaces=%s top_ok=%s top_failed=%s manual_registered_apps=%s "
+        "top_rows=%s excluded_manual=%s detail_queried=%s detail_ok=%s detail_failed=%s "
         "hostname_found=%s/%s dry_run=%s",
         VERSION_LABEL,
         result.targets_count,
         result.top_success,
         result.top_failed,
         result.manual_apps_count,
+        result.top_rows,
+        result.detail_excluded_manual,
         result.detail_targets_count,
-        result.detail_disabled_by_manual_filter,
         result.detail_success,
         result.detail_failed,
         result.hostname_found,

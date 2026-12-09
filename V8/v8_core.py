@@ -5,7 +5,7 @@
 1. Inventory: Config API로 Application / Device / Interface 목록을 조회한다.
 2. Top N: Device / Interface 기준 APPLICATION 트래픽을 조회해 bitRate 기준 Top N을 만든다.
 3. Detail: Top N에서 고른 Application의 Source/Destination IP와 Port 상세를 조회한다.
-4. Output: `output/YYYYMMDD/<단계>`(pipeline은 `output/YYYYMMDD/pipeline_HHMMSS/<단계>`) 구조로 저장한다.
+4. Output: 단계별 명령은 `output/YYYYMMDD/<단계>`, pipeline은 `output/YYYYMMDD/run_HHMMSS/<Device>__<Interface>/`에 저장한다.
 """
 
 from __future__ import annotations
@@ -398,6 +398,31 @@ def select_device_interface(
         ]
         hint = "; candidates: " + ", ".join(candidates[:10]) if candidates else ""
         raise V81Error(f"No matching interface. Check device name and interface name/number.{hint}")
+    return matched[0]
+
+
+def resolve_single_interface(inventory: Inventory, device_name: str, interface_text: str) -> dict[str, Any]:
+    """Device와 Interface를 정확히 하나로 정한다. 0개나 여러 개면 후보를 보여주고 멈춘다.
+
+    `select_device_interface`는 여러 개가 맞으면 첫 번째를 고르지만, pipeline의
+    `--device/--interface`는 잘못된 Interface를 조회하지 않도록 하나일 때만 진행한다.
+    """
+    matched_device_names = resolve_device_names(inventory, device_name)
+    on_device = [item for item in inventory.interfaces if str(item.get("deviceName") or "") in matched_device_names]
+    matched = [
+        item
+        for item in on_device
+        if interface_matches(item, interface_text)
+        and item.get("deviceIPAddress")
+        and item.get("interfaceNumber") not in (None, "")
+    ]
+    describe = lambda item: f"{item.get('deviceName')} / {item.get('interfaceName')} / {item.get('interfaceNumber')}"  # noqa: E731
+    if not matched:
+        hint = ", ".join(describe(item) for item in on_device[:20]) or "(no interfaces on this device)"
+        raise V81Error(f"No matching interface for device={device_name!r} interface={interface_text!r}. Candidates: {hint}")
+    if len(matched) > 1:
+        hint = ", ".join(describe(item) for item in matched)
+        raise V81Error(f"More than one interface matches device={device_name!r} interface={interface_text!r}: {hint}. Use the interface number.")
     return matched[0]
 
 
@@ -1335,14 +1360,18 @@ def run_step2_for_time_def(
     output_dir: str | Path = ".",
     output_file: str | None = None,
     inventory: Inventory | None = None,
+    interface: dict[str, Any] | None = None,
+    output_path: Path | None = None,
 ) -> StepResult:
     """STEP 2: TimeDef 기반으로 Application Bit Rate Top N을 생성한다.
 
     Batch 실행에서는 미리 수집한 inventory를 넘겨 대상마다 Config API를 다시 호출하지 않는다.
+    pipeline은 이미 고른 `interface`와 저장할 `output_path`를 직접 넘긴다.
     """
     if inventory is None:
         inventory = collect_inventory(settings)
-    interface = select_device_interface(inventory, device_name, interface_filter)
+    if interface is None:
+        interface = select_device_interface(inventory, device_name, interface_filter)
     monitor_ip = str(interface.get("deviceIPAddress"))
     ifn = str(interface.get("interfaceNumber"))
     xml_text = build_application_summary_query_xml(monitor_ip, ifn, time_def, top_n)
@@ -1350,7 +1379,7 @@ def run_step2_for_time_def(
         settings, monitor_ip, ifn, time_def_label(time_def), True, xml_text
     )
     rows = build_step2_api_rows(raw_rows, interface, inventory.applications)
-    output_path = stage_output_dir(output_dir, "01_top") / (
+    output_path = output_path or stage_output_dir(output_dir, "01_top") / (
         output_file
         or f"{safe_filename_part(device_name)}_{safe_interface_name(interface)}_Top{int(top_n)}_{safe_filename_part(time_def_label(time_def))}_{timestamp_text()}.xlsx"
     )
@@ -1398,14 +1427,18 @@ def run_step3_for_time_def(
     limit: int | None = 1000,
     dedup_ip: bool = False,
     inventory: Inventory | None = None,
+    interface: dict[str, Any] | None = None,
+    output_path: Path | None = None,
 ) -> StepResult:
     """STEP 3: TimeDef 기반으로 선택 Application 상세를 생성한다.
 
     Batch 실행에서는 미리 수집한 inventory를 넘겨 대상마다 Config API를 다시 호출하지 않는다.
+    pipeline은 이미 고른 `interface`와 저장할 `output_path`를 직접 넘긴다.
     """
     if inventory is None:
         inventory = collect_inventory(settings)
-    interface = select_device_interface(inventory, device_name, interface_filter)
+    if interface is None:
+        interface = select_device_interface(inventory, device_name, interface_filter)
     app_filter = find_application_id(inventory.applications, application_name)
     raw_rows = normalize_traffic_rows(
         fetch_application_traffic_rows_for_time_def(
@@ -1427,7 +1460,7 @@ def run_step3_for_time_def(
         filtered_rows = dedup_ip_pairs(filtered_rows)
     rows = build_step3_rows(filtered_rows, interface)
     application_dir = stage_output_dir(output_dir, "03_detail") / safe_filename_part(application_name)
-    output_path = application_dir / (
+    output_path = output_path or application_dir / (
         output_file
         or f"{safe_filename_part(device_name)}_{safe_interface_name(interface)}_{safe_filename_part(application_name)}_Detail_{safe_filename_part(time_def_label(time_def))}_{timestamp_text()}.xlsx"
     )
@@ -2102,19 +2135,20 @@ def daily_output_dir(output_dir: str | Path | None) -> Path:
     return directory / date_text()
 
 
-PIPELINE_RUN_PREFIX = "pipeline_"
+PIPELINE_RUN_PREFIX = "run_"
+RUN_ROOT_PREFIXES = ("run_", "pipeline_")
 
 
 def is_run_root(directory: Path) -> bool:
     """단계 폴더(00_inventory ~ 05_hostname)를 바로 아래에 두는 실행 root인지 확인한다.
 
     - `output/YYYYMMDD`: 기존 수동 실행 root
-    - `output/YYYYMMDD/pipeline_HHMMSS`: pipeline 실행 root (실행마다 결과를 분리한다)
+    - `output/YYYYMMDD/run_HHMMSS`: pipeline 실행 root (실행마다 결과를 분리한다. v0.91 초기의 pipeline_HHMMSS도 인식)
     """
     name = directory.name
     if name.isdigit() and len(name) == 8:
         return True
-    return name.startswith(PIPELINE_RUN_PREFIX) and name[len(PIPELINE_RUN_PREFIX):].isdigit()
+    return any(name.startswith(prefix) and name[len(prefix):].isdigit() for prefix in RUN_ROOT_PREFIXES)
 
 
 
