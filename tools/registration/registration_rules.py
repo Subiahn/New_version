@@ -1,6 +1,7 @@
 """Explicit application type validation and NETSCOUT XML contracts."""
 import ipaddress
 import re
+import warnings
 import xml.etree.ElementTree as ET
 from openpyxl import load_workbook
 
@@ -121,7 +122,10 @@ def row_fields(d):
     return mode, fields
 
 def read_excel(path):
-    w=load_workbook(path, read_only=True, data_only=False)
+    # Excel이 저장하면서 바꾼 드롭다운(다른 시트 목록) 형식 경고는 등록 내용과 무관하므로 숨긴다.
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', message='Data Validation extension is not supported')
+        w=load_workbook(path, read_only=True, data_only=False)
     try:
         s=w['Registration'] if 'Registration' in w.sheetnames else w.active
         iterator=s.iter_rows(); headers=[text(c.value) for c in next(iterator)]
