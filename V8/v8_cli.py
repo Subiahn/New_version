@@ -511,12 +511,13 @@ def resolve_env_path(env_path: str) -> str:
     if env_path == DEFAULT_ENV_PATH:
         candidates.append(LEGACY_ENV_PATH)
     for candidate in candidates:
+        # Windows에서도 같은 문자열이 되도록 '/' 구분자로 돌려준다. (파일 열기는 두 형식 모두 동작)
         path = Path(candidate)
         if path.exists():
-            return str(path)
+            return path.as_posix()
         project_path = PROJECT_ROOT / candidate
         if project_path.exists():
-            return str(project_path)
+            return project_path.as_posix()
     return env_path
 
 
