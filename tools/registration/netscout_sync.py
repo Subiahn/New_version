@@ -106,6 +106,10 @@ def main():
     parser.add_argument('--ca-file', help='CA certificate file (overrides netscout.ca_file)')
     parser.add_argument('--insecure', action='store_true', help='Skip certificate check (test servers only)')
     args = parser.parse_args()
+    # Excel을 먼저 확인한다: 파일·입력 오류는 서버 접속이나 비밀번호 입력 전에 알려준다.
+    if not Path(args.input).is_file():
+        raise ValueError(f'Input file not found: {args.input}')
+    groups = read_excel(args.input)
     base_url, username, password, ca_file, insecure, summary = resolve_connection(args)
     print(summary)
     out = Path('results') / ('sync_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
@@ -113,7 +117,6 @@ def main():
     def http_error(status, body):
         (out / 'last_http_error.txt').write_bytes(body)
     client = NetscoutClient(base_url, username, password, ca_file, insecure, http_error)
-    groups = read_excel(args.input)
     inventory = parse_response(client.get_all())
     plan = plan_sync(groups, inventory)
     public = [{k: item[k] for k in ('action', 'name', 'message')} for item in plan]
