@@ -7,7 +7,8 @@ from openpyxl import load_workbook
 HEADERS = ['Register', 'ApplicationName', 'RegistrationType', 'ParentApplication', 'Protocol', 'IP', 'Port', 'Description', 'ApplicationGroup', 'ApplicationTag', 'ClientAddresses', 'ClientPortRange', 'URLAddress', 'ExactMatch', 'ErrorCodeFormat', 'Parameter', 'Logged', 'ResponseTime', 'Session', 'RecordingType', 'RecordingSize', 'Fast', 'Expected', 'Degraded', 'ServiceLevel', 'Availability']
 INVALID = set('`~!@#$%^&*+=|\\"\'<>?')
 MODES = {'SBA': 'Server-based Apps', 'WKA': 'Well Known Apps', 'CHILD': 'Well Known Apps', 'URL': 'URL Application'}
-META = {'Application', 'Hostname', 'Found', 'Site', 'Source URL', 'Error', 'Source Sheet', 'Source Row', 'Review'}
+# 검토 Excel의 참고 칸 (등록에 쓰지 않음). 예전 검토본 열 이름도 포함
+META = {'Application', '관측 Application', 'Hostname', 'Found', 'Site', 'Source URL', 'Error', 'Source', 'Source Sheet', 'Source Row', 'Review'}
 
 def text(v):
     if v is None: return ''

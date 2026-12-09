@@ -283,8 +283,9 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 ```
 
 - `--run-dir`는 `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx` 하나를 골라 모두 합칩니다. 6.2처럼 Hostname을 다시 조회한 파일이 있으면 그 파일을 씁니다. 어떤 파일을 읽었는지 Application별 행 수와 함께 출력합니다.
-- 하나로 모으면 승인본·계획 확인·적용을 한 번씩만 하면 되고, 서로 다른 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다. 행이 많으면 `Application` 열로 필터해서 봅니다.
-- Hostname을 찾은 행만 `Registration` 시트로 옮깁니다.
+- 하나로 모으면 승인본·계획 확인·적용을 한 번씩만 하면 되고, 서로 다른 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다.
+- Hostname을 찾은 행만 옮기고, **같은 IP:Port는 한 행으로 합쳐** `관측 Application`에 `HTTP, HTTPS`처럼 함께 적습니다. IP만 같고 Port가 다르면 합치지 않습니다.
+- 앞쪽은 입력 칸(노란색), 그 옆은 `Hostname`·`관측 Application`·`Review`(확인할 점만), 선택 칸과 출처 칸은 접혀 있습니다. `안내` 시트에 유형별 입력 방법이 있습니다. 구성 상세는 [등록 도구 README](tools/registration/README.md#1-등록-검토-excel-만들기-api-호출-없음).
 - 모든 행은 `Register = N`으로 시작하고, Application 이름은 자동으로 만들지 않습니다.
 - 같은 이름의 파일이 있으면 덮어쓰지 않고 멈춥니다(사람이 고친 내용 보호). 새 이름을 줍니다.
 - 선택 행이 모두 같은 프로토콜이면 `--protocol TCP`로 미리 채울 수 있습니다. 입력 파일에 해당 시트가 여러 개면 `--sheet`로 지정합니다.
@@ -300,7 +301,7 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 
 ### 5.2 Excel 검토 후 직접 입력
 
-등록할 행마다 아래 칸을 채웁니다. `Review` 칸에 확인할 내용이 적혀 있습니다.
+등록할 행마다 아래 칸을 채웁니다. `Register=Y`인데 비어 있는 필수 칸은 빨간색으로 보이고, `Review` 칸에 확인할 점이 적혀 있습니다. 필수 칸만 남기고 나머지 열은 지워도 되지만, 새 열을 만들어 값을 넣으면 오류가 납니다.
 
 | 칸 | 입력 값 |
 | -- | ------- |
@@ -412,7 +413,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest                        # 처음 한 번
-python3 -m pytest -q                                 # 80 passed, 4 subtests passed
+python3 -m pytest -q                                 # 81 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools    # 출력 없으면 정상
 python3 -m netscout --version                        # netscout-auto v0.91
 python3 -m netscout pipeline --help                  # --device, --interface가 보임

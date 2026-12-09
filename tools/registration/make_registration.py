@@ -8,14 +8,62 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT / 'vendor') not in sys.path:
     sys.path.append(str(PROJECT_ROOT / 'vendor'))
 import argparse
+import ipaddress
 import re
 import yaml
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font, PatternFill
+from openpyxl.comments import Comment
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from registration_rules import HEADERS, text
 
-EXTRA = ['Application', 'Hostname', 'Found', 'Site', 'Source URL', 'Error', 'Source Sheet', 'Source Row', 'Review']
+# 검토 Excel 열 배치. 등록 도구(registration_rules.read_excel)는 열 이름으로 읽으므로 순서는 자유롭다.
+OBSERVED = '관측 Application'
+INPUT_COLUMNS = ['Register', 'ApplicationName', 'RegistrationType', 'ParentApplication', 'Protocol', 'IP', 'Port']
+INFO_COLUMNS = ['Hostname', OBSERVED, 'Review', 'Description']
+OPTIONAL_COLUMNS = [h for h in HEADERS if h not in INPUT_COLUMNS and h != 'Description']
+SOURCE_COLUMNS = ['Found', 'Site', 'Source URL', 'Error', 'Source']
+COLUMNS = INPUT_COLUMNS + INFO_COLUMNS + OPTIONAL_COLUMNS + SOURCE_COLUMNS
+EXTRA = INFO_COLUMNS[:-1] + SOURCE_COLUMNS  # 등록에 쓰지 않는 참고 칸 (registration_rules.META와 맞춤)
+
+HELP = {
+    'Register': '등록할 행은 Y. N이나 빈 칸은 무시합니다.',
+    'ApplicationName': '등록할 이름 (최대 32자, ` ~ ! @ # $ % ^ & * + = | \\ " \' < > ? 불가). 같은 이름의 행은 IP만 합쳐 하나로 등록되고, 나머지 칸은 같아야 합니다.',
+    'RegistrationType': 'SBA: 서버 IP+Port / WKA: Port만 / CHILD: 기존 앱 아래 Host / URL',
+    'ParentApplication': 'SBA·WKA: TCP·UDP·SCTP / CHILD: NETSCOUT에 있는 앱(예: HTTPS) / URL: HTTP·HTTPS. 목록에 없는 값도 직접 입력 가능',
+    'Protocol': 'SBA·WKA는 ParentApplication과 같은 값',
+    'IP': 'SBA·CHILD 필수, WKA는 비움. 여러 개는 쉼표. CIDR 가능 (10.1.1.0/24)',
+    'Port': 'SBA·WKA 필수, URL은 비움. 443 / 8080-8090 / 443,8443. 0은 실제 포트로 고침',
+    'Hostname': '사내 조회 사이트에서 찾은 Hostname (참고)',
+    OBSERVED: '이 IP:Port가 관측된 Application. 같은 IP:Port는 한 행으로 합쳐짐 (참고)',
+    'Review': '확인할 점. 비어 있으면 특이사항 없음',
+    'Description': '선택. NETSCOUT의 설명(ApplicationLongName). URL 유형은 비움',
+}
+
+GUIDE_ROWS = [
+    ['항목', 'SBA', 'WKA', 'CHILD', 'URL', '설명'],
+    ['RegistrationType', 'SBA', 'WKA', 'CHILD', 'URL', 'SBA: 서버 IP+Port로 분류 / WKA: Port만 / CHILD: 기존 앱 아래 Host 주소 / URL'],
+    ['ParentApplication', 'TCP·UDP·SCTP', 'TCP·UDP·SCTP', '기존 앱 (예: HTTPS)', 'HTTP·HTTPS', 'CHILD 부모는 NETSCOUT에 있어야 함'],
+    ['Protocol', '부모와 같게', '부모와 같게', '비워도 됨', '비워도 됨', ''],
+    ['IP', '필수', '비움', '필수', '선택 (IPv4는 단일 IP)', '여러 개는 쉼표. CIDR은 네트워크 주소로 (10.1.1.0/24)'],
+    ['Port', '필수', '필수 (1개)', '선택', '비움', '443, 8080-8090, 443,8443 (1~65535)'],
+    ['URLAddress', '', '', '', '필수', '부모와 같은 scheme (https://...)'],
+    [],
+    ['■ 입력 순서'],
+    ['1', '등록할 행의 Register를 Y로 바꿉니다.'],
+    ['2', 'ApplicationName, RegistrationType, ParentApplication, Protocol을 채웁니다. 빨간 칸은 아직 비어 있는 필수 칸입니다.'],
+    ['3', '검토본은 그대로 두고 승인본을 새 이름으로 저장합니다. 예: validation_runs/registration_approved_YYYYMMDD.xlsx'],
+    ['4', 'netscout_sync.py로 계획을 확인한 뒤(--apply 없이), 승인 후 --apply로 적용합니다.'],
+    [],
+    ['■ 주의'],
+    ['같은 이름', '같은 ApplicationName의 행은 IP만 합쳐 Application 하나가 됩니다. Port를 포함한 나머지 칸은 모든 행이 같아야 합니다.'],
+    ['IP × Port', 'SBA에 IP와 Port를 여러 개 넣으면 모든 IP × 모든 Port 조합이 이 Application으로 분류됩니다. 서버마다 포트가 다르면 이름을 나눠 등록합니다.'],
+    ['합쳐진 행', '같은 IP:Port가 여러 Application·사이트에서 나오면 한 행으로 합쳐 관측 Application에 함께 적었습니다. IP만 같고 Port가 다르면 합치지 않습니다.'],
+    ['선택 칸', 'ClientAddresses, Logged 등 선택 칸은 접혀 있습니다. 표 위쪽의 + 를 누르면 펼쳐집니다. 열을 지워도 되지만 새 열을 만들어 값을 넣으면 오류가 납니다.'],
+    ['Port 0', 'Port 0은 알 수 없는 포트입니다. 실제 포트로 고쳐야 등록할 수 있습니다.'],
+]
 ALIASES = {'ip': 'IP', 'ipaddress': 'IP', 'port': 'Port', 'serverport': 'Port',
            'application': 'Application', 'app': 'Application', 'applications': 'Application',
            'hostname': 'Hostname', 'found': 'Found', 'site': 'Site',
@@ -49,13 +97,13 @@ def find_run_hostname_files(run_dir):
 
 
 def read_source(source, sheet=None, protocol=None, label=None):
-    """Hostname 결과 Excel 하나에서 등록 검토 행을 만든다. 반환: (rows, skipped, sheet)."""
+    """Hostname 결과 Excel 하나에서 Hostname을 찾은 행을 읽는다. 반환: (rows, skipped, sheet)."""
     wb = load_workbook(source, read_only=True, data_only=False)
     try:
         eligible = []
         for s in wb.worksheets:
             headers = [header(c.value) for c in next(s.iter_rows(), [])]
-            if {'IP', 'Port', 'Hostname'} <= set(headers):
+            if {'IP', 'Port', 'Hostname'} <= set(headers) and 'Register' not in headers:
                 eligible.append(s.title)
         where = f'{label}: ' if label else ''
         if sheet:
@@ -80,62 +128,172 @@ def read_source(source, sheet=None, protocol=None, label=None):
             # Formula-backed lookup outputs must be exported as values first.
             if any(c.data_type == 'f' for c in cells):
                 raise ValueError(f'{where}Row {row_number}: formulas found; provide a values-only lookup export')
-            transport = d.get('Protocol', '').upper()
-            review = []
-            if protocol:
-                transport = protocol
-            if transport not in ('TCP', 'UDP'):
-                transport = ''
-                review.append('Protocol 직접 입력 필요')
-            found = d.get('Found', '')
-            if found.casefold() in ('false', 'n', 'no', '0'):
-                review.append('Hostname이 있지만 Found가 실패 상태')
-            if d.get('Error'):
-                review.append('조회 Error 확인 필요')
-            if not d.get('IP') or not d.get('Port'):
-                review.append('IP 또는 Port 누락')
-            if d.get('Port') == '0':
-                review.append('Port 0: 실제 포트 입력 필요')
-            # Keep every source row/site result for review; registration reader deduplicates rules.
-            rows.append({'Register':'N', 'Protocol':transport, 'IP':d.get('IP',''), 'Port':d.get('Port',''),
-                         'Application':d.get('Application',''), 'Hostname':host, 'Found':found, 'Site':d.get('Site',''),
-                         'Source URL':d.get('Source URL',''), 'Error':d.get('Error',''), 'Source Sheet':source_sheet,
-                         'Source Row':row_number, 'Review':'; '.join(review + ['RegistrationType 및 ParentApplication 직접 입력 필요'])})
+            transport = (protocol or d.get('Protocol', '')).upper()
+            rows.append({'IP': d.get('IP', ''), 'Port': d.get('Port', ''),
+                         'Protocol': transport if transport in ('TCP', 'UDP') else '',
+                         'Application': d.get('Application', ''), 'Hostname': host, 'Found': d.get('Found', ''),
+                         'Site': d.get('Site', ''), 'Source URL': d.get('Source URL', ''), 'Error': d.get('Error', ''),
+                         'Source': f'{source_sheet}!{row_number}'})
         return rows, skipped, sheet
     finally:
         wb.close()
 
 
+def _ip_sort_key(value):
+    try:
+        return (0, int(ipaddress.ip_address(value)))
+    except ValueError:
+        return (1, value)
+
+
+def _port_sort_key(value):
+    return (0, int(value)) if value.isdigit() else (1, value)
+
+
+def _unique(values):
+    """빈 값과 중복을 빼고 처음 나온 순서대로 돌려준다."""
+    return list(dict.fromkeys(v for v in values if v))
+
+
+def merge_rows(rows):
+    """같은 IP:Port 행을 한 행으로 합친다. IP만 같고 Port가 다르면 합치지 않는다(IP×Port 조합 방지)."""
+    groups = {}
+    for row in rows:
+        groups.setdefault((row['IP'], row['Port']), []).append(row)
+    merged = []
+    for (ip, port), items in groups.items():
+        apps = sorted(_unique(r['Application'] for r in items), key=str.casefold)
+        hosts = _unique(r['Hostname'] for r in items)
+        protocols = _unique(r['Protocol'] for r in items)
+        errors = _unique(r['Error'] for r in items)
+        found = _unique(r['Found'] for r in items)
+        review = []
+        if not ip or not port:
+            review.append('IP 또는 Port 없음')
+        elif port == '0':
+            review.append('Port 0: 실제 포트 입력 필요')
+        if len(hosts) > 1:
+            review.append('Hostname이 여러 개')
+        if len(protocols) > 1:
+            review.append('Protocol이 여러 개')
+        if any(f.casefold() in ('false', 'n', 'no', '0') for f in found):
+            review.append('Found가 실패인데 Hostname 있음')
+        if errors:
+            review.append('조회 Error 확인')
+        merged.append({
+            'Register': 'N', 'IP': ip, 'Port': port, 'Protocol': protocols[0] if len(protocols) == 1 else '',
+            'Hostname': ', '.join(hosts), OBSERVED: ', '.join(apps), 'Review': '; '.join(review),
+            'Found': ', '.join(found), 'Site': ', '.join(_unique(r['Site'] for r in items)),
+            'Source URL': '\n'.join(_unique(r['Source URL'] for r in items)), 'Error': '; '.join(errors),
+            'Source': '; '.join(r['Source'] for r in items),
+        })
+    merged.sort(key=lambda r: (r[OBSERVED].casefold(), _ip_sort_key(r['IP']), _port_sort_key(r['Port'])))
+    return merged
+
+
+def column_letter(name):
+    return get_column_letter(COLUMNS.index(name) + 1)
+
+
 def write_review(rows, output):
+    """등록 검토 Excel을 쓴다: 입력 칸 → 참고 칸 → (접힌) 선택 칸·출처 칸, 그리고 안내 시트."""
     result = Workbook()
     dest = result.active
     dest.title = 'Registration'
-    dest.append(HEADERS + EXTRA)
+    dest.append(COLUMNS)
     for values in rows:
-        dest.append([values.get(k,'') for k in HEADERS+EXTRA])
+        dest.append([values.get(k, '') for k in COLUMNS])
         # Treat external content as literal text, never as Excel formulas.
         for cell in dest[dest.max_row]:
             if isinstance(cell.value, str):
                 cell.data_type = 's'
-    dest.freeze_panes = 'A2'
-    dest.auto_filter.ref = dest.dimensions
-    for cell in dest[1]:
+    last = max(2, dest.max_row)
+    dest.freeze_panes = 'C2'
+    dest.auto_filter.ref = f'A1:{get_column_letter(len(COLUMNS))}{last}'
+
+    # 머리글: 입력 칸은 진한 파랑, 참고 칸은 회색, 선택·출처 칸은 연한 회색 + 설명 메모
+    for index, name in enumerate(COLUMNS, 1):
+        cell = dest.cell(1, index)
+        group_color = '16324F' if name in INPUT_COLUMNS else '5B6770' if name in INFO_COLUMNS else '9AA5AE'
+        cell.font = Font(bold=True, color='FFFFFF')
+        cell.fill = PatternFill('solid', fgColor=group_color)
+        cell.alignment = Alignment(vertical='center', wrap_text=True)
+        if name in HELP:
+            cell.comment = Comment(HELP[name], 'make_registration')
+            cell.comment.width, cell.comment.height = 320, 120
+    dest.row_dimensions[1].height = 30
+    widths = {'Register': 9, 'ApplicationName': 22, 'RegistrationType': 18, 'ParentApplication': 19, 'Protocol': 10,
+              'IP': 17, 'Port': 10, 'Description': 22, 'Hostname': 26, OBSERVED: 24, 'Review': 36}
+    for index, name in enumerate(COLUMNS, 1):
+        dest.column_dimensions[get_column_letter(index)].width = widths.get(name, 16)
+
+    # 입력 칸 노란색
+    yellow = PatternFill('solid', fgColor='FFF2CC')
+    for row in dest.iter_rows(min_row=2, max_col=len(INPUT_COLUMNS)):
+        for cell in row:
+            cell.fill = yellow
+
+    # 목록: Register, RegistrationType, Protocol은 목록 값만 / ParentApplication은 목록 + 직접 입력
+    for name, formula, strict in [('Register', '"Y,N"', True), ('RegistrationType', '"SBA,WKA,CHILD,URL"', True),
+                                  ('Protocol', '"TCP,UDP,SCTP"', True), ('ParentApplication', '"TCP,UDP,SCTP,HTTP,HTTPS"', False)]:
+        validation = DataValidation(type='list', formula1=formula, allow_blank=True)
+        validation.showErrorMessage = strict
+        if strict:
+            validation.errorTitle = '허용값 확인'
+            validation.error = '목록에서 값을 선택하세요.'
+            validation.errorStyle = 'stop'
+        dest.add_data_validation(validation)
+        col = column_letter(name)
+        validation.add(f'{col}2:{col}{last}')
+
+    # Register=Y인데 필요한 칸이 비면 빨간색 (유형별 필수 칸)
+    red = PatternFill('solid', fgColor='F4B6B6')
+    reg, typ = f'${column_letter("Register")}2', f'${column_letter("RegistrationType")}2'
+    rules = {'ApplicationName': 'TRUE', 'RegistrationType': 'TRUE', 'ParentApplication': 'TRUE',
+             'Protocol': f'OR({typ}="SBA",{typ}="WKA")', 'IP': f'OR({typ}="SBA",{typ}="CHILD")',
+             'Port': f'OR({typ}="SBA",{typ}="WKA")', 'URLAddress': f'{typ}="URL"'}
+    for name, condition in rules.items():
+        col = column_letter(name)
+        dest.conditional_formatting.add(
+            f'{col}2:{col}{last}',
+            FormulaRule(formula=[f'AND(UPPER({reg})="Y",{condition},LEN(TRIM({col}2))=0)'], fill=red))
+    # Register=Y 행은 IP 칸을 초록색으로 표시해 선택한 행이 눈에 띄게
+    ip_col = column_letter('IP')
+    dest.conditional_formatting.add(f'{ip_col}2:{ip_col}{last}',
+                                    FormulaRule(formula=[f'AND(UPPER({reg})="Y",LEN(TRIM({ip_col}2))>0)'],
+                                                fill=PatternFill('solid', fgColor='C6EFCE')))
+
+    # 선택 칸과 출처 칸은 접어 둔다 (지우지 않음. Excel 위쪽의 + 를 누르면 펼쳐짐)
+    for names in (OPTIONAL_COLUMNS, SOURCE_COLUMNS):
+        dest.column_dimensions.group(column_letter(names[0]), column_letter(names[-1]), hidden=True, outline_level=1)
+    dest.sheet_properties.outlinePr.summaryRight = False
+
+    # 인쇄·PDF: 가로, 폭 1페이지
+    dest.page_setup.orientation = 'landscape'
+    dest.page_setup.fitToWidth, dest.page_setup.fitToHeight = 1, 0
+    dest.sheet_properties.pageSetUpPr.fitToPage = True
+
+    guide = result.create_sheet('안내')
+    for line in GUIDE_ROWS:
+        guide.append(line)
+    for cell in guide[1]:
         cell.font = Font(bold=True, color='FFFFFF')
         cell.fill = PatternFill('solid', fgColor='16324F')
-    for column in dest.columns:
-        dest.column_dimensions[column[0].column_letter].width = 23
-    dest.column_dimensions[dest.cell(1,len(HEADERS+EXTRA)).column_letter].width = 55
-    for col, formula in [('A', '"Y,N"'), ('C', '"SBA,WKA,CHILD,URL"'), ('E', '"TCP,UDP,SCTP"')]:
-        validation = DataValidation(type='list', formula1=formula, allow_blank=True)
-        validation.errorTitle = '허용값 확인'
-        validation.error = '목록에서 값을 선택하세요.'
-        validation.showErrorMessage = True
-        validation.errorStyle = 'stop'
-        dest.add_data_validation(validation)
-        validation.add(f'{col}2:{col}{max(2, dest.max_row)}')
-    for row in dest.iter_rows(min_row=2):
-        for index in (0, 1, 2, 3, 4, 7):
-            row[index].fill = PatternFill('solid', fgColor='FFF2CC')
+    for col, width in zip('ABCDEF', (18, 16, 16, 20, 22, 60)):
+        guide.column_dimensions[col].width = width
+    for number, line in enumerate(GUIDE_ROWS, 1):
+        for cell in guide[number]:
+            cell.alignment = Alignment(vertical='top', wrap_text=True)
+        if line and str(line[0]).startswith('■'):
+            guide.cell(number, 1).font = Font(bold=True)
+        elif len(line) == 2:
+            # 설명 문장은 B~F를 합쳐 한 줄로 넓게 쓴다 (합친 칸은 높이가 자동으로 늘지 않으므로 직접 지정)
+            guide.merge_cells(start_row=number, start_column=2, end_row=number, end_column=6)
+            guide.row_dimensions[number].height = 15 * max(1, -(-len(str(line[1])) // 75))
+    guide.page_setup.orientation = 'landscape'
+    guide.page_setup.fitToWidth, guide.page_setup.fitToHeight = 1, 0
+    guide.sheet_properties.pageSetUpPr.fitToPage = True
+
     output.parent.mkdir(parents=True, exist_ok=True)
     result.save(output)
     result.close()
@@ -219,9 +377,10 @@ def convert(source, output=None, sheet=None, protocol=None):
         root, kind = layout_root(source.parent)
         output = auto_output(root, kind, {source.parent.name}) if root else Path('registration.xlsx')
     check_output(output, [source])
-    rows, skipped, sheet = read_source(source, sheet, protocol)
+    found_rows, skipped, sheet = read_source(source, sheet, protocol)
+    rows = merge_rows(found_rows)
     write_review(rows, output)
-    return {'written': len(rows), 'skipped_no_hostname': skipped, 'sheet': sheet, 'output': str(output)}
+    return {'written': len(rows), 'found_rows': len(found_rows), 'skipped_no_hostname': skipped, 'sheet': sheet, 'output': str(output)}
 
 
 def convert_run(run_dir, output=None, sheet=None, protocol=None):
@@ -242,8 +401,9 @@ def convert_run(run_dir, output=None, sheet=None, protocol=None):
         rows.extend(file_rows)
         total_skipped += skipped
         files.append({'file': str(path), 'sheet': used_sheet, 'written': len(file_rows), 'skipped_no_hostname': skipped})
-    write_review(rows, output)
-    return {'written': len(rows), 'skipped_no_hostname': total_skipped, 'files': files, 'output': str(output)}
+    merged = merge_rows(rows)
+    write_review(merged, output)
+    return {'written': len(merged), 'found_rows': len(rows), 'skipped_no_hostname': total_skipped, 'files': files, 'output': str(output)}
 
 
 def main():
@@ -259,9 +419,14 @@ def main():
     args = parser.parse_args()
     if args.run_dir:
         summary = convert_run(args.run_dir, args.output, args.sheet, args.protocol)
+        empty = [item for item in summary['files'] if not item['written']]
         for item in summary['files']:
-            print(f"{item['written']:>5} rows  {item['file']}")
-        print(f"Total {summary['written']} rows (skipped_no_hostname={summary['skipped_no_hostname']}) -> {summary['output']}")
+            if item['written']:
+                print(f"{item['written']:>5} rows  {item['file']}")
+        if empty:
+            print(f"    0 rows  {len(empty)} apps (Hostname 없음)")
+        print(f"Total {summary['written']} rows (Hostname found={summary['found_rows']}, same IP:Port merged; "
+              f"skipped_no_hostname={summary['skipped_no_hostname']}) -> {summary['output']}")
     else:
         print(convert(args.input, args.output, args.sheet, args.protocol))
 

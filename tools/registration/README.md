@@ -33,12 +33,13 @@ python3 ./tools/registration/make_registration.py --run-dir ./output/YYYYMMDD/ru
 python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_HHMMSS/_by_app/TCP_OTHER/hostname.xlsx
 ```
 
-실행 예 (`--run-dir`):
+실행 예 (`--run-dir`). 행이 있는 Application만 한 줄씩 보여주고, Hostname을 하나도 못 찾은 Application은 개수로 줄여 보여줍니다:
 
 ```text
     1 rows  output/20261209/run_234118/_by_app/HTTPS/hostname.xlsx
     1 rows  output/20261209/run_234118/_by_app/TCP_OTHER/hostname_rerun.xlsx
-Total 2 rows (skipped_no_hostname=7) -> output/20261209/run_234118/registration_review_DEV1_if1_2apps.xlsx
+    0 rows  64 apps (Hostname 없음)
+Total 2 rows (Hostname found=2, same IP:Port merged; skipped_no_hostname=7) -> output/20261209/run_234118/registration_review_DEV1_if1_2apps.xlsx
 ```
 
 | 옵션 | 설명 |
@@ -59,11 +60,25 @@ Total 2 rows (skipped_no_hostname=7) -> output/20261209/run_234118/registration_
   - 같은 이름이 있으면 `_2`, `_3`을 붙여 기존 파일(사람이 고친 내용)을 덮어쓰지 않습니다.
   - `--input` 파일이 run 폴더 밖에 있으면 현재 폴더의 `registration.xlsx`에 저장합니다.
 - Application 폴더에 Hostname을 다시 조회한 파일(예: `hostname_rerun.xlsx`)이 있으면 수정 시각이 가장 최근인 파일 하나만 씁니다.
-- Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. Hostname이 비었거나 `not found`, `-` 등인 행은 건너뜁니다. 행은 Application 이름순으로 모입니다.
+- Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. Hostname이 비었거나 `not found`, `-` 등인 행은 건너뜁니다. 행은 관측 Application, IP, Port 순으로 정렬됩니다.
 - 모든 행은 `Register = N`으로 시작하고, `ApplicationName`, `RegistrationType`, `ParentApplication`은 비워 둡니다(자동으로 만들지 않음).
-- 오른쪽의 `Application`, `Hostname`, `Found`, `Site`, `Source URL`, `Error`, `Source Sheet`(`--run-dir`면 `<APP>/<파일>:<시트>`), `Source Row`는 참고용이고, `Review` 칸에 확인할 내용(Protocol 미입력, Port 0 등)이 적힙니다. 행이 많으면 `Application` 열로 필터해서 봅니다.
-- `Register`, `RegistrationType`, `Protocol` 칸은 목록에서 고를 수 있고, 직접 입력할 주요 칸은 노란색으로 표시됩니다.
 - 입력 Excel에 수식이 있으면 멈춥니다. 값으로 저장한 파일을 씁니다.
+
+검토 Excel 구성:
+
+| 위치 | 열 | 설명 |
+| ---- | -- | ---- |
+| 앞 (노란색) | `Register`, `ApplicationName`, `RegistrationType`, `ParentApplication`, `Protocol`, `IP`, `Port` | 직접 입력. `IP`, `Port`는 자동으로 채워짐 |
+| 가운데 | `Hostname`, `관측 Application`, `Review`, `Description` | 판단용 참고 정보와 확인할 점. `Description`만 선택 입력 |
+| 뒤 (접힘) | `ApplicationGroup` ~ `Availability` | 선택 칸 (2.2) |
+| 뒤 (접힘) | `Found`, `Site`, `Source URL`, `Error`, `Source` | 출처. `Source`는 `<APP>/<파일>:<시트>!<행>` |
+| `안내` 시트 | | 유형별로 채울 칸, 입력 순서, 주의사항 |
+
+- **같은 IP:Port는 한 행으로 합칩니다.** 여러 Application이나 조회 사이트에서 나온 같은 IP:Port는 한 행이 되고, `관측 Application`에 `HTTP, HTTPS`처럼 함께 적힙니다. IP만 같고 Port가 다르면 합치지 않습니다(IP × Port 조합 방지).
+- **`Review`에는 확인할 점만 적힙니다:** Port 0 또는 비어 있음, Hostname이 여러 개, Protocol이 여러 개, Found 실패, 조회 Error. 비어 있으면 특이사항이 없는 행입니다.
+- **선택 칸과 출처 칸**은 지우지 않고 접어 둡니다. 표 위쪽의 `+`를 누르면 펼쳐집니다.
+- **입력 도움:** `Register`, `RegistrationType`, `Protocol`은 목록에서 고르고, `ParentApplication`은 목록(`TCP`·`UDP`·`SCTP`·`HTTP`·`HTTPS`)에서 고르거나 직접 입력합니다. `Register=Y`인데 유형별 필수 칸이 비어 있으면 그 칸이 빨간색, 선택한 행의 IP는 초록색으로 보입니다. 열 제목에 마우스를 올리면 설명이 나옵니다.
+- **열을 지워도 됩니다.** 필수 칸(`Register` ~ `Port`)만 남겨도 등록 도구가 읽습니다. 다만 새 열을 만들어 값을 넣으면 `Unsupported option` 오류가 납니다.
 
 ## 2. Excel 입력 규칙
 
@@ -206,6 +221,6 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 ## 테스트
 
 ```bash
-python3 -m pytest -q tools/registration          # 46 passed, 4 subtests passed
+python3 -m pytest -q tools/registration          # 47 passed, 4 subtests passed
 python3 -m compileall -q ./tools/registration
 ```
