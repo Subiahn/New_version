@@ -47,7 +47,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 적용 중 실패하면 그 자리에서 멈추고 `results.json`에 항목별 상태(`VERIFIED`, `FAILED`, `WRITTEN_NOT_VERIFIED`, `NOT_ATTEMPTED`)를 남깁니다.
 
-`make_registration.py`에 `--run-dir`를 추가했습니다. `pipeline` run 폴더의 `_by_app/<APP>/` Hostname 결과(Application별 최신 파일)를 검토 Excel 하나로 모읍니다. 기존 `--input`(파일 하나)도 그대로 쓸 수 있습니다. 하나로 모으면 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다.
+`make_registration.py`에 `--run-dir`를 추가했습니다. `pipeline` run 폴더의 `_by_app/<APP>/` Hostname 결과(Application별 최신 파일)를 검토 Excel 하나로 모읍니다. 기존 `--input`(파일 하나)도 그대로 쓸 수 있습니다. `--output`을 생략하면 결과 이름에 Device·Interface·Application이 자동으로 붙습니다(예: `registration_review_DEV1_if1_HTTPS.xlsx`). 하나로 모으면 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다.
 이전에는 실패한 항목이 `UNKNOWN`으로 남고 나머지 항목은 기록되지 않았습니다.
 
 ## 버그 수정
@@ -84,7 +84,7 @@ python3 -m netscout pipeline --config ./config/config.test.yaml --env ./config/.
 
 ## 개발 환경
 
-- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 79개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
+- 테스트 추가: 핵심 수정, CLI/Excel, pipeline(가짜 NETSCOUT·Hostname 서버로 처음부터 끝까지 실행), 등록 검사. 전체 80개(+ subtests 4개), 네트워크 호출 없이 실행됩니다.
 - GitHub Actions CI 추가: Ubuntu / Windows × Python 3.12 / 3.13에서 `ruff check`와 `pytest`를 실행합니다.
 
 ## 정리 (삭제한 파일)

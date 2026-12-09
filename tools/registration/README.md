@@ -26,13 +26,11 @@ hostname.xlsx ─▶ ① make_registration.py ─▶ ② 사람이 입력 후 �
 ## 1. 등록 검토 Excel 만들기 (API 호출 없음)
 
 ```bash
-mkdir -p ./validation_runs
-
 # run 폴더의 모든 Application을 검토 Excel 하나로 (권장)
-python3 ./tools/registration/make_registration.py --run-dir ./output/YYYYMMDD/run_HHMMSS --output ./validation_runs/registration_review_YYYYMMDD.xlsx
+python3 ./tools/registration/make_registration.py --run-dir ./output/YYYYMMDD/run_HHMMSS
 
 # Hostname 결과 파일 하나만
-python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_HHMMSS/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_TCP_OTHER_YYYYMMDD.xlsx
+python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_HHMMSS/_by_app/TCP_OTHER/hostname.xlsx
 ```
 
 실행 예 (`--run-dir`):
@@ -40,20 +38,26 @@ python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_
 ```text
     1 rows  output/20261209/run_234118/_by_app/HTTPS/hostname.xlsx
     1 rows  output/20261209/run_234118/_by_app/TCP_OTHER/hostname_rerun.xlsx
-Total 2 rows (skipped_no_hostname=7) -> validation_runs/registration_review_20261209.xlsx
+Total 2 rows (skipped_no_hostname=7) -> output/20261209/run_234118/registration_review_DEV1_if1_2apps.xlsx
 ```
 
 | 옵션 | 설명 |
 | ---- | ---- |
 | `--run-dir` | run 폴더. `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx` 하나를 골라 모두 합침. 단계별 명령의 날짜 폴더(`output/YYYYMMDD`)를 주면 `05_hostname/<APP>/hostname_lookup*.xlsx`를 모음 |
 | `--input` | Hostname 결과 Excel 하나. 1행에 `IP`, `Port`, `Hostname` 열이 있는 시트를 찾음. `--run-dir`와 둘 중 하나만 |
-| `--output` | 결과 파일. 생략하면 `--run-dir`는 `<run 폴더>/registration_review.xlsx`, `--input`은 현재 폴더의 `registration.xlsx`. **이미 있으면 덮어쓰지 않고 멈춤** |
+| `--output` | 결과 파일을 직접 지정. **이미 있으면 덮어쓰지 않고 멈춤**. 생략하면 아래 자동 이름 |
 | `--sheet` | 위 조건을 만족하는 시트가 여러 개일 때 지정 (`--run-dir`면 모든 파일에 적용) |
 | `--protocol TCP` / `UDP` | 옮겨지는 행이 **모두** 같은 프로토콜일 때만 `Protocol` 칸을 미리 채움 |
 
 동작:
 
 - `--run-dir`를 권합니다. 승인본·계획 확인·적용을 한 번씩만 하면 되고, 서로 다른 Application 사이에 겹치는 IP도 계획 확인에서 `CONFLICT`로 잡힙니다. 파일을 나누면 파일끼리는 비교하지 않습니다.
+- 결과 파일 이름 (`--output` 생략 시): run 폴더(단계별은 날짜 폴더)에 `registration_review_<Device>_<Interface>_<Application>.xlsx`로 저장합니다.
+  - Device/Interface는 Detail을 실제로 조회한 대상입니다. pipeline은 `detail_targets.yaml`, 단계별은 `02_targets/detail_targets*.yaml`에서 읽습니다.
+  - 여러 개면 줄여 씁니다: Interface `MULTI_<N>if`, Application `<N>apps`. 예: `registration_review_DEV1_if1_HTTPS.xlsx`, `registration_review_DEV1_if1_12apps.xlsx`, `registration_review_MULTI_35if_120apps.xlsx`
+  - 대상 YAML이 없으면 Device/Interface 없이 `registration_review_HTTPS.xlsx`처럼 만듭니다.
+  - 같은 이름이 있으면 `_2`, `_3`을 붙여 기존 파일(사람이 고친 내용)을 덮어쓰지 않습니다.
+  - `--input` 파일이 run 폴더 밖에 있으면 현재 폴더의 `registration.xlsx`에 저장합니다.
 - Application 폴더에 Hostname을 다시 조회한 파일(예: `hostname_rerun.xlsx`)이 있으면 수정 시각이 가장 최근인 파일 하나만 씁니다.
 - Hostname을 찾은 행만 `Registration` 시트로 옮깁니다. Hostname이 비었거나 `not found`, `-` 등인 행은 건너뜁니다. 행은 Application 이름순으로 모입니다.
 - 모든 행은 `Register = N`으로 시작하고, `ApplicationName`, `RegistrationType`, `ParentApplication`은 비워 둡니다(자동으로 만들지 않음).
@@ -107,7 +111,7 @@ WKA/CHILD 추가 칸의 허용 값:
 
 ### 2.4 승인본 저장
 
-검토본은 그대로 두고, 입력을 마친 파일을 새 이름으로 저장합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx`. 수식 없이 값만 넣습니다. 이 도구는 `Registration` 시트(없으면 첫 시트)를 읽습니다.
+검토본은 그대로 두고, 입력을 마친 파일을 새 이름으로 저장합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx` (`validation_runs/` 폴더가 없으면 만듭니다). 수식 없이 값만 넣습니다. 이 도구는 `Registration` 시트(없으면 첫 시트)를 읽습니다.
 
 ## 3. 계획 확인 (NETSCOUT에 GET만)
 
@@ -186,7 +190,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 
 | 메시지 | 원인 | 조치 |
 | ------ | ---- | ---- |
-| `Output already exists; use a new path ...` | 검토 Excel 이름이 이미 있음 | 새 `--output` 이름 |
+| `Output already exists; use a new path ...` | `--output`으로 준 파일이 이미 있음 | 새 `--output` 이름, 또는 `--output`을 빼고 자동 이름 사용 |
 | `Specify --sheet; eligible sheets: ...` | `IP`/`Port`/`Hostname` 시트가 여러 개 | `--sheet` 지정 |
 | `No hostname Excel under ...` / `Run folder not found` | `--run-dir` 경로 오류, 또는 `--skip-hostname`으로 실행한 run | run 폴더 경로 확인. Hostname 결과가 없으면 6.2(운영 가이드)대로 먼저 조회 |
 | `Row N: Invalid ApplicationName ...` | 빈 이름, 32자 초과, 금지 문자 | 2.1대로 수정 |
@@ -202,6 +206,6 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 ## 테스트
 
 ```bash
-python3 -m pytest -q tools/registration          # 45 passed, 4 subtests passed
+python3 -m pytest -q tools/registration          # 46 passed, 4 subtests passed
 python3 -m compileall -q ./tools/registration
 ```

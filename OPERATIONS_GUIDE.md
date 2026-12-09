@@ -275,12 +275,11 @@ hostname.xlsx ─▶ 5.1 검토 Excel ─▶ 5.2 사람이 입력·승인본 저
 ### 5.1 등록 검토 Excel 만들기 (API 호출 없음)
 
 ```bash
-mkdir -p ./validation_runs
 # run 폴더의 모든 Application을 검토 Excel 하나로 (권장)
-python3 ./tools/registration/make_registration.py --run-dir $RUN --output ./validation_runs/registration_review_$DAY.xlsx
+python3 ./tools/registration/make_registration.py --run-dir $RUN
 
 # Application 하나만
-python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER/hostname.xlsx --output ./validation_runs/registration_review_TCP_OTHER_$DAY.xlsx
+python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER/hostname.xlsx
 ```
 
 - `--run-dir`는 `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx` 하나를 골라 모두 합칩니다. 6.2처럼 Hostname을 다시 조회한 파일이 있으면 그 파일을 씁니다. 어떤 파일을 읽었는지 Application별 행 수와 함께 출력합니다.
@@ -289,7 +288,15 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 - 모든 행은 `Register = N`으로 시작하고, Application 이름은 자동으로 만들지 않습니다.
 - 같은 이름의 파일이 있으면 덮어쓰지 않고 멈춥니다(사람이 고친 내용 보호). 새 이름을 줍니다.
 - 선택 행이 모두 같은 프로토콜이면 `--protocol TCP`로 미리 채울 수 있습니다. 입력 파일에 해당 시트가 여러 개면 `--sheet`로 지정합니다.
-- `--output`을 생략하면 `--run-dir`는 `<run 폴더>/registration_review.xlsx`, `--input`은 현재 폴더의 `registration.xlsx`에 저장합니다.
+- 결과 파일 이름에는 Device·Interface·Application이 자동으로 붙고, run 폴더에 저장됩니다.
+
+  | 경우 | 파일 이름 예 |
+  | ---- | ------------ |
+  | Interface 하나, Application 하나 | `registration_review_DEV1_if1_HTTPS.xlsx` |
+  | Interface 하나, Application 여러 개 | `registration_review_DEV1_if1_12apps.xlsx` |
+  | Interface 여러 개 (전체 실행) | `registration_review_MULTI_35if_120apps.xlsx` |
+
+  Interface는 Detail을 실제로 조회한 Device/Interface 기준입니다(`detail_targets.yaml`). 같은 이름이 있으면 `_2`, `_3`을 붙여 기존 파일을 덮어쓰지 않습니다. 다른 이름·위치를 원하면 `--output`을 줍니다(이때는 같은 파일이 있으면 멈춤).
 
 ### 5.2 Excel 검토 후 직접 입력
 
@@ -305,7 +312,7 @@ python3 ./tools/registration/make_registration.py --input $RUN/_by_app/TCP_OTHER
 | `IP`, `Port` | SBA는 IP(또는 CIDR)와 Port 둘 다, WKA는 Port만(IP 비움), CHILD는 IP 필수·Port 선택, URL은 `URLAddress` 입력·Port 비움 ([유형별 상세](tools/registration/README.md#22-유형별-입력)). Port `0`은 실제 포트로 고침 |
 
 - 같은 `ApplicationName`의 행들은 하나의 Application으로 합쳐집니다. IP만 합쳐지고 Port 등 나머지 칸은 같아야 하므로, 포트가 여러 개면 한 행에 `443,8443`처럼 적습니다.
-- 검토본은 그대로 두고 **승인본을 새 이름으로 저장**합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx`
+- 검토본은 그대로 두고 **승인본을 새 이름으로 저장**합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx` (`validation_runs/` 폴더가 없으면 만듭니다)
 
 ### 5.3 계획 확인 (NETSCOUT에 GET만)
 
@@ -405,7 +412,7 @@ NETSCOUT를 업그레이드했거나 기본 Application 목록이 바뀌었다�
 
 ```bash
 python3 -m pip install pytest                        # 처음 한 번
-python3 -m pytest -q                                 # 79 passed, 4 subtests passed
+python3 -m pytest -q                                 # 80 passed, 4 subtests passed
 python3 -m compileall -q netscout.py src V8 tools    # 출력 없으면 정상
 python3 -m netscout --version                        # netscout-auto v0.91
 python3 -m netscout pipeline --help                  # --device, --interface가 보임

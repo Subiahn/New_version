@@ -66,7 +66,7 @@ $RUN = (Get-ChildItem .\output\$DAY -Directory -Filter run_* | Sort-Object Name 
 등록 (검토 Excel → 승인본 저장 → 계획 확인 → 승인 후 `--apply`):
 
 ```powershell
-python .\tools\registration\make_registration.py --run-dir $RUN --output ".\validation_runs\registration_review_$DAY.xlsx"
+python .\tools\registration\make_registration.py --run-dir $RUN
 $env:NETSCOUT_PASSWORD = Read-Host "NETSCOUT password"
 python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" --base-url https://NETSCOUT_HOST:8443 --username DUMMY_ADMIN --ca-file .\internal-ca.pem
 ```

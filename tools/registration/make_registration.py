@@ -9,6 +9,7 @@ if str(PROJECT_ROOT / 'vendor') not in sys.path:
     sys.path.append(str(PROJECT_ROOT / 'vendor'))
 import argparse
 import re
+import yaml
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -140,6 +141,64 @@ def write_review(rows, output):
     result.close()
 
 
+def safe_part(value):
+    """파일 이름에 쓸 수 없는 문자를 `_`로 바꾼다 (pipeline 폴더 이름 규칙과 같음)."""
+    value = str(value or '').strip()
+    for char in '\\/:*?"<>|':
+        value = value.replace(char, '_')
+    return value.replace(' ', '_') or 'unknown'
+
+
+def layout_root(app_dir):
+    """`<root>/_by_app/<APP>` 또는 `<root>/05_hostname/<APP>`이면 (root, 종류)를 돌려준다."""
+    app_dir = Path(app_dir)
+    if app_dir.parent.name == '_by_app':
+        return app_dir.parent.parent, 'pipeline'
+    if app_dir.parent.name == '05_hostname':
+        return app_dir.parent.parent, 'steps'
+    return None, None
+
+
+def interface_pairs(root, kind, app_folders):
+    """Detail을 조회한 (Device, Interface) 목록. pipeline은 detail_targets.yaml, 단계별은 02_targets/detail_targets*.yaml."""
+    files = [root / 'detail_targets.yaml'] if kind == 'pipeline' else sorted((root / '02_targets').glob('detail_targets*.yaml'))
+    pairs = set()
+    for path in files:
+        if not path.is_file():
+            continue
+        try:
+            data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        for target in data.get('targets') or []:
+            if not isinstance(target, dict) or target.get('enabled') is False:
+                continue
+            if safe_part(target.get('application')) in app_folders and target.get('device') and target.get('interface'):
+                pairs.add((str(target['device']), str(target['interface'])))
+    return sorted(pairs)
+
+
+def auto_output(root, kind, app_folders):
+    """등록 검토 Excel 기본 이름: registration_review_<Device>_<Interface>_<Application>.xlsx.
+
+    Interface가 여러 개면 `MULTI_<N>if`, Application이 여러 개면 `<N>apps`로 줄인다.
+    같은 이름이 있으면 `_2`, `_3`을 붙여 기존 파일(사람이 고친 내용)을 덮어쓰지 않는다.
+    """
+    parts = ['registration_review']
+    pairs = interface_pairs(root, kind, app_folders)
+    if len(pairs) == 1:
+        parts += [safe_part(pairs[0][0]), safe_part(pairs[0][1])]
+    elif pairs:
+        parts.append(f'MULTI_{len(pairs)}if')
+    apps = sorted(app_folders, key=str.casefold)
+    parts.append(apps[0] if len(apps) == 1 else f'{len(apps)}apps')
+    stem = '_'.join(parts)
+    output, n = root / f'{stem}.xlsx', 2
+    while output.exists():
+        output, n = root / f'{stem}_{n}.xlsx', n + 1
+    return output
+
+
 def check_output(output, sources):
     if any(Path(s).resolve() == output.resolve() for s in sources):
         raise ValueError('Input and output must be different files')
@@ -147,20 +206,33 @@ def check_output(output, sources):
         raise ValueError('Output already exists; use a new path to preserve manual edits')
 
 
-def convert(source, output, sheet=None, protocol=None):
-    """Hostname 결과 Excel 하나 → 등록 검토 Excel."""
-    source, output = Path(source), Path(output)
+def convert(source, output=None, sheet=None, protocol=None):
+    """Hostname 결과 Excel 하나 → 등록 검토 Excel.
+
+    output을 생략하면: 입력이 run 폴더의 `_by_app/<APP>/`(또는 날짜 폴더의 `05_hostname/<APP>/`) 아래면
+    그 폴더에 Device/Interface/Application 이름을 붙여 저장하고, 아니면 registration.xlsx.
+    """
+    source = Path(source)
+    if output:
+        output = Path(output)
+    else:
+        root, kind = layout_root(source.parent)
+        output = auto_output(root, kind, {source.parent.name}) if root else Path('registration.xlsx')
     check_output(output, [source])
     rows, skipped, sheet = read_source(source, sheet, protocol)
     write_review(rows, output)
-    return {'written': len(rows), 'skipped_no_hostname': skipped, 'sheet': sheet}
+    return {'written': len(rows), 'skipped_no_hostname': skipped, 'sheet': sheet, 'output': str(output)}
 
 
 def convert_run(run_dir, output=None, sheet=None, protocol=None):
     """run 폴더의 Application별 Hostname 결과를 모두 모아 등록 검토 Excel 하나로 만든다."""
     run_dir = Path(run_dir)
-    output = Path(output) if output else run_dir / 'registration_review.xlsx'
     sources = find_run_hostname_files(run_dir)
+    if output:
+        output = Path(output)
+    else:
+        kind = 'pipeline' if sources[0].parent.parent.name == '_by_app' else 'steps'
+        output = auto_output(run_dir, kind, {path.parent.name for path in sources})
     check_output(output, sources)
     rows, files = [], []
     total_skipped = 0
@@ -180,7 +252,8 @@ def main():
     source.add_argument('--input', help='Hostname lookup result .xlsx (one file)')
     source.add_argument('--run-dir', help='Run folder (output/YYYYMMDD/run_HHMMSS or output/YYYYMMDD). '
                         'Reads the latest hostname*.xlsx of every _by_app/<APP>/ (or 05_hostname/<APP>/) into one review Excel')
-    parser.add_argument('--output', help='Default: registration.xlsx with --input, <run-dir>/registration_review.xlsx with --run-dir')
+    parser.add_argument('--output', help='Default: registration_review_<Device>_<Interface>_<Application>.xlsx in the run folder '
+                        '(MULTI_<N>if / <N>apps when several); registration.xlsx if --input is outside a run folder')
     parser.add_argument('--sheet', help='Required when more than one matching sheet exists (applied to every file)')
     parser.add_argument('--protocol', choices=['TCP', 'UDP'], help='Set only if ALL selected source records use this transport')
     args = parser.parse_args()
@@ -190,7 +263,7 @@ def main():
             print(f"{item['written']:>5} rows  {item['file']}")
         print(f"Total {summary['written']} rows (skipped_no_hostname={summary['skipped_no_hostname']}) -> {summary['output']}")
     else:
-        print(convert(args.input, args.output or 'registration.xlsx', args.sheet, args.protocol))
+        print(convert(args.input, args.output, args.sheet, args.protocol))
 
 if __name__ == '__main__':
     try:
