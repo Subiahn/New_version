@@ -692,7 +692,12 @@ def fetch_application_traffic_rows_with_xml(
         return []
     if response.status_code != 200:
         raise V81Error(f"V8 APPLICATION traffic HTTP {response.status_code}. preview={response.text[:200]!r}")
-    return parse_response_rows(response.json())
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        # 세션 만료 시 로그인 HTML 페이지가 200으로 오는 경우 등
+        raise V81Error(f"V8 APPLICATION traffic response is not JSON. preview={response.text[:200]!r}") from exc
+    return parse_response_rows(payload)
 
 
 def load_raw_json(path: str | Path) -> list[dict[str, Any]]:

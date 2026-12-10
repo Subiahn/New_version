@@ -18,6 +18,10 @@ SRC_ROOT = PROJECT_ROOT / "src"
 for path in (PROJECT_ROOT, SRC_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
+# V8/v8_cli.py를 직접 실행해도 폐쇄망용 vendor 패키지를 찾게 한다(설치된 패키지 우선).
+VENDOR_ROOT = PROJECT_ROOT / "vendor"
+if VENDOR_ROOT.exists() and str(VENDOR_ROOT) not in sys.path:
+    sys.path.append(str(VENDOR_ROOT))
 
 from netscout_automation import __version__
 from netscout_automation.config import ConfigError, load_settings
@@ -42,6 +46,26 @@ try:
     from .pipeline import PipelineOptions, run_pipeline
     from .tool_loader import load_tool_module
 except ImportError:
+    # 패키지로 실행 중이면(python netscout.py ...) 진짜 원인을 그대로 보여준다.
+    # 예전에는 여기서 아래 import로 넘어가면서 원인이 'No module named pipeline'으로 가려졌다.
+    if __package__:
+        raise
+    from v8_core import (
+        V81Error,
+        append_run_summary,
+        build_time_def,
+        collect_inventory,
+        export_inventory_xlsx,
+        run_detail_from_targets_yaml,
+        run_detail_targets_yaml,
+        run_step1,
+        run_step2_for_time_def,
+        run_step3_for_time_def,
+        run_targets_yaml,
+        run_top_from_targets_yaml,
+        stage_output_dir,
+        staged_output_path,
+    )
     from pipeline import PipelineOptions, run_pipeline
     from tool_loader import load_tool_module
     from v8_core import (

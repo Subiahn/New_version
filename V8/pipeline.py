@@ -57,6 +57,8 @@ try:
         write_targets_yaml,
     )
 except ImportError:  # pragma: no cover - V8 폴더에서 직접 실행할 때
+    if __package__:  # 패키지 실행 중이면 진짜 원인을 그대로 보여준다.
+        raise
     from tool_loader import PROJECT_ROOT, load_tool_module
     from v8_core import (
         PIPELINE_RUN_PREFIX,
