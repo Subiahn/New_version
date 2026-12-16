@@ -95,9 +95,38 @@ def _overlap_owner(mine, existing, by_name, own_name=None):
                 candidate = ipaddress.ip_network(left)
                 if candidate.version == other.version and candidate.overlaps(other):
                     shared = sorted(port_set & other_ports) if port_set is not None and other_ports is not None else None
-                    where = f" (port {_format_ports(set(shared))})" if shared else ''
-                    return app.get('ApplicationShortName', '?') + where
+                    return f"{app.get('ApplicationShortName', '?')} ({_describe(app, by_name, right, shared)})"
     return None
+
+
+def _describe(app, by_name, address, shared=None):
+    """'Server-based Apps, 10.0.0.0/24, port 80' 같은 설명. 포트를 모르면 'all ports'."""
+    _, ports_of_app, transport = _footprint(app, by_name)
+    if shared:
+        port_text = 'port ' + _format_ports(set(shared))
+    elif ports_of_app is None:
+        port_text = 'all ports'
+    else:
+        port_text = 'port ' + _format_ports(ports_of_app)
+    mode = _app_mode(app)
+    kind = {'SBA': 'SBA', 'CHILD': f"CHILD of {app.get('ParentApplication', '?')}", 'URL': 'URL'}.get(mode, mode)
+    return ', '.join(x for x in (kind, transport or '', address, port_text) if x)
+
+
+def address_users(mine, apps, by_name, own_name=None):
+    """포트와 상관없이 주소가 겹치는 앱 목록 (참고용). 같은 IP·다른 포트로 이미 쓰는 앱을 보여준다."""
+    addresses, _, _ = _footprint(mine, by_name)
+    found = []
+    for app in apps:
+        if own_name and app.get('ApplicationShortName', '').casefold() == own_name.casefold():
+            continue
+        for right in sorted(_footprint(app, by_name)[0]):
+            other = ipaddress.ip_network(right)
+            if any(ipaddress.ip_network(left).version == other.version and ipaddress.ip_network(left).overlaps(other)
+                   for left in addresses):
+                found.append(f"{app.get('ApplicationShortName', '?')} ({_describe(app, by_name, right)})")
+                break
+    return found
 
 
 def _conflict(plan, name, group, message):
@@ -127,100 +156,110 @@ def plan_sync(groups, existing):
     planned_urls = {}
     plan = []
     for group in groups:
-        name, mode, desired = group['name'], group['mode'], group['fields']
-        current = by_name.get(name.casefold())
-        address_key, port_key = ADDRESS_FIELD.get(mode), PORT_FIELD.get(mode)
-        desired_addresses = _network_set(desired.get(address_key, '')) if address_key else set()
-        mine = {**desired, '_mode': mode}
-        if current is not None and address_key:
-            # 기존 앱에 IP·포트를 더하는 경우: 더한 뒤의 전체 범위로 다른 앱과 비교한다
-            mine[address_key] = ','.join(sorted(desired_addresses | _network_set(current.get(address_key, ''))))
-            if port_key and current.get(port_key) and desired.get(port_key):
-                mine[port_key] = current[port_key] + ',' + desired[port_key]
-        owner = _overlap_owner(mine, existing, by_name, name if current else None)
-        if owner:
-            _conflict(plan, name, group, f'Address and port overlap application {owner}')
-            continue
-        owner = _overlap_owner(mine, planned, by_name, name)
-        if owner:
-            _conflict(plan, name, group, f'Address and port overlap application {owner} in the same input file')
-            continue
-        url = desired.get('URLAddress')
-        if url:
-            url_owner = next((a.get('ApplicationShortName', '?') for a in existing
-                              if a.get('URLAddress') == url and a.get('ApplicationShortName', '').casefold() != name.casefold()),
-                             None) or planned_urls.get(url)
-            if url_owner and url_owner.casefold() != name.casefold():
-                _conflict(plan, name, group, f'URL already used by application {url_owner}')
-                continue
-        if current is None:
-            parent = desired.get('ParentApplication', '')
-            if parent and parent.upper() not in BASE_PARENTS and parent.casefold() not in by_name:
-                # Creating the parent in the same run is deliberately unsupported: register it first.
-                _conflict(plan, name, group, f'Parent application not found in NETSCOUT: {parent}')
-                continue
-            parent_type = by_name.get(parent.casefold(), {}).get('ApplicationType', '')
-            if mode == 'CHILD' and parent_type and parent_type != 'Well Known Apps':
-                # Config API v6.3.4: children are supported only under well-known applications.
-                _conflict(plan, name, group, f'CHILD parent must be a Well Known App: {parent} is {parent_type}')
-                continue
-            plan.append({'action': 'CREATE', 'name': name, 'group': group, 'message': 'Application does not exist'})
-            _remember(planned, planned_urls, name, mode, desired)
-            continue
-        incompatible = []
-        for key in ('ApplicationType', 'ParentApplication'):
-            # 대소문자만 다른 값(TCP/tcp)은 같은 것으로 본다
-            if desired.get(key) and str(current.get(key) or '').casefold() != desired[key].casefold():
-                incompatible.append(key)
-        for key, value in desired.items():
-            if key in {address_key, port_key, 'ApplicationShortName', 'ApplicationType', 'ParentApplication'}:
-                continue
-            if value and current.get(key) != value:
-                incompatible.append(key)
-        if incompatible:
-            # 같은 이름의 앱이 NETSCOUT에 이미 있어 "추가(ADD_IP/ADD_PORT)"로 처리하려다 설정이 달라 멈춘 경우.
-            # 무엇이 다른지 바로 보이게 NETSCOUT 값과 Excel 값을 함께 적는다.
-            detail = '; '.join(f"{k}: NETSCOUT={current.get(k) or '(empty)'} / Excel={desired.get(k)}"
-                               for k in sorted(set(incompatible)))
-            plan.append({'action': 'CONFLICT', 'name': name, 'group': group,
-                         'message': f"Application '{current.get('ApplicationShortName', name)}' already exists in NETSCOUT "
-                                    f"with different settings ({detail}). Use a new ApplicationName, "
-                                    'or match the existing settings to add IP/Port to it'})
-            continue
-        changes = {}
-        labels = []
-        if address_key:
-            current_addresses = _network_set(current.get(address_key, ''))
-            added = desired_addresses - current_addresses
-            if added:
-                limit = 48 if mode == 'URL' else 63 if mode == 'SBA' else 100000
-                changes[address_key] = networks(','.join(sorted(current_addresses | desired_addresses)), limit, url=mode == 'URL')
-                labels.append('ADD_IP')
-        if port_key:
-            wanted_ports = _port_set(desired.get(port_key, ''))
-            current_ports = _port_set(current.get(port_key, ''))
-            added_ports = wanted_ports - current_ports
-            if added_ports:
-                if mode == 'WKA':
-                    plan.append({'action': 'CONFLICT', 'name': name, 'group': group,
-                                 'message': 'WKA ApplicationPort cannot be merged'})
-                    continue
-                changes[port_key] = _format_ports(current_ports | wanted_ports)
-                labels.append('ADD_PORT')
-        if changes:
-            # A specific-application PUT must carry the complete approved desired
-            # contract, not only the changed address/port. nGeniusONE v6.3.4 can
-            # reject a sparse SBA payload when ApplicationType is absent. Start
-            # from desired so type, parent and unchanged managed values remain
-            # explicit, then overlay the additive unions calculated above.
-            update_group = {'name': name, 'mode': mode,
-                            'fields': {**desired, **changes}, 'rows': group['rows']}
-            verify_group = {'name': name, 'mode': mode,
-                            'fields': {**desired, **changes}, 'rows': group['rows']}
-            plan.append({'action': '+'.join(labels), 'name': name, 'group': group,
-                         'update_group': update_group, 'verify_group': verify_group,
-                         'message': ', '.join(changes)})
-            _remember(planned, planned_urls, name, mode, desired)
-        else:
-            plan.append({'action': 'MATCHED', 'name': name, 'group': group, 'message': 'Already matches'})
+        before = len(plan)
+        related = _plan_one(group, by_name, existing, planned, planned_urls, plan)
+        if len(plan) > before:
+            plan[-1]['related'] = related
     return plan
+
+
+def _plan_one(group, by_name, existing, planned, planned_urls, plan):
+    name, mode, desired = group['name'], group['mode'], group['fields']
+    current = by_name.get(name.casefold())
+    address_key, port_key = ADDRESS_FIELD.get(mode), PORT_FIELD.get(mode)
+    desired_addresses = _network_set(desired.get(address_key, '')) if address_key else set()
+    mine = {**desired, '_mode': mode}
+    if current is not None and address_key:
+        # 기존 앱에 IP·포트를 더하는 경우: 더한 뒤의 전체 범위로 다른 앱과 비교한다
+        mine[address_key] = ','.join(sorted(desired_addresses | _network_set(current.get(address_key, ''))))
+        if port_key and current.get(port_key) and desired.get(port_key):
+            mine[port_key] = current[port_key] + ',' + desired[port_key]
+    related = address_users(mine, existing, by_name, name) + [
+        x + ' [same input file]' for x in address_users(mine, planned, by_name, name)]
+    owner = _overlap_owner(mine, existing, by_name, name if current else None)
+    if owner:
+        _conflict(plan, name, group, f'Address and port overlap application {owner}')
+        return related
+    owner = _overlap_owner(mine, planned, by_name, name)
+    if owner:
+        _conflict(plan, name, group, f'Address and port overlap application {owner} in the same input file')
+        return related
+    url = desired.get('URLAddress')
+    if url:
+        url_owner = next((a.get('ApplicationShortName', '?') for a in existing
+                          if a.get('URLAddress') == url and a.get('ApplicationShortName', '').casefold() != name.casefold()),
+                         None) or planned_urls.get(url)
+        if url_owner and url_owner.casefold() != name.casefold():
+            _conflict(plan, name, group, f'URL already used by application {url_owner}')
+            return related
+    if current is None:
+        parent = desired.get('ParentApplication', '')
+        if parent and parent.upper() not in BASE_PARENTS and parent.casefold() not in by_name:
+            # Creating the parent in the same run is deliberately unsupported: register it first.
+            _conflict(plan, name, group, f'Parent application not found in NETSCOUT: {parent}')
+            return related
+        parent_type = by_name.get(parent.casefold(), {}).get('ApplicationType', '')
+        if mode == 'CHILD' and parent_type and parent_type != 'Well Known Apps':
+            # Config API v6.3.4: children are supported only under well-known applications.
+            _conflict(plan, name, group, f'CHILD parent must be a Well Known App: {parent} is {parent_type}')
+            return related
+        plan.append({'action': 'CREATE', 'name': name, 'group': group, 'message': 'Application does not exist'})
+        _remember(planned, planned_urls, name, mode, desired)
+        return related
+    incompatible = []
+    for key in ('ApplicationType', 'ParentApplication'):
+        # 대소문자만 다른 값(TCP/tcp)은 같은 것으로 본다
+        if desired.get(key) and str(current.get(key) or '').casefold() != desired[key].casefold():
+            incompatible.append(key)
+    for key, value in desired.items():
+        if key in {address_key, port_key, 'ApplicationShortName', 'ApplicationType', 'ParentApplication'}:
+            continue
+        if value and current.get(key) != value:
+            incompatible.append(key)
+    if incompatible:
+        # 같은 이름의 앱이 NETSCOUT에 이미 있어 "추가(ADD_IP/ADD_PORT)"로 처리하려다 설정이 달라 멈춘 경우.
+        # 무엇이 다른지 바로 보이게 NETSCOUT 값과 Excel 값을 함께 적는다.
+        detail = '; '.join(f"{k}: NETSCOUT={current.get(k) or '(empty)'} / Excel={desired.get(k)}"
+                           for k in sorted(set(incompatible)))
+        plan.append({'action': 'CONFLICT', 'name': name, 'group': group,
+                     'message': f"Application '{current.get('ApplicationShortName', name)}' already exists in NETSCOUT "
+                                f"with different settings ({detail}). Use a new ApplicationName, "
+                                'or match the existing settings to add IP/Port to it'})
+        return related
+    changes = {}
+    labels = []
+    if address_key:
+        current_addresses = _network_set(current.get(address_key, ''))
+        added = desired_addresses - current_addresses
+        if added:
+            limit = 48 if mode == 'URL' else 63 if mode == 'SBA' else 100000
+            changes[address_key] = networks(','.join(sorted(current_addresses | desired_addresses)), limit, url=mode == 'URL')
+            labels.append('ADD_IP')
+    if port_key:
+        wanted_ports = _port_set(desired.get(port_key, ''))
+        current_ports = _port_set(current.get(port_key, ''))
+        added_ports = wanted_ports - current_ports
+        if added_ports:
+            if mode == 'WKA':
+                plan.append({'action': 'CONFLICT', 'name': name, 'group': group,
+                             'message': 'WKA ApplicationPort cannot be merged'})
+                return related
+            changes[port_key] = _format_ports(current_ports | wanted_ports)
+            labels.append('ADD_PORT')
+    if changes:
+        # A specific-application PUT must carry the complete approved desired
+        # contract, not only the changed address/port. nGeniusONE v6.3.4 can
+        # reject a sparse SBA payload when ApplicationType is absent. Start
+        # from desired so type, parent and unchanged managed values remain
+        # explicit, then overlay the additive unions calculated above.
+        update_group = {'name': name, 'mode': mode,
+                        'fields': {**desired, **changes}, 'rows': group['rows']}
+        verify_group = {'name': name, 'mode': mode,
+                        'fields': {**desired, **changes}, 'rows': group['rows']}
+        plan.append({'action': '+'.join(labels), 'name': name, 'group': group,
+                     'update_group': update_group, 'verify_group': verify_group,
+                     'message': ', '.join(changes)})
+        _remember(planned, planned_urls, name, mode, desired)
+    else:
+        plan.append({'action': 'MATCHED', 'name': name, 'group': group, 'message': 'Already matches'})
+    return related

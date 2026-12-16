@@ -282,12 +282,16 @@ python .\tools\registration\netscout_sync.py --input .\validation_runs\registrat
 
 | 메시지 | 원인 |
 | ------ | ---- |
-| `Address and port overlap application X (port N)` | NETSCOUT에 있는 앱 X와 IP·포트가 모두 겹침 (2.1). IP만 같고 포트가 다르면 나오지 않음 |
-| `Address and port overlap application X (port N) in the same input file` | 같은 Excel의 앞쪽 앱 X와 IP·포트가 모두 겹침 (2.1) |
+| `Address and port overlap application X (SBA, TCP, 10.0.0.0/16, port 8080)` | NETSCOUT에 있는 앱 X와 IP·포트가 모두 겹침 (2.1). 괄호 안은 X의 유형, 겹친 **주소(대역)**, 겹친 포트. IP만 같고 포트가 다르면 나오지 않음 |
+| `… in the same input file` | 같은 Excel의 앞쪽 앱 X와 IP·포트가 모두 겹침 (2.1) |
 | `Parent application not found in NETSCOUT: X` | 부모 앱이 없음 (`TCP`·`UDP`·`SCTP`·`IP` 제외) |
 | `CHILD parent must be a Well Known App: X is ...` | CHILD 부모가 SBA·URL 앱 (Config API는 Well Known App 아래 CHILD만 지원) |
 | `URL already used by application X` | URL 중복 |
 | `Application 'X' already exists in NETSCOUT with different settings (ParentApplication: NETSCOUT=… / Excel=…)` | **같은 이름(대소문자 무시)의 앱이 이미 있어** 도구가 그 앱에 IP·Port를 추가하려 했는데 유형·부모 등이 다름 (바꿀 수 없는 값). 새 앱이면 `ApplicationName`을 다른 이름으로, 기존 앱에 추가하려는 거면 부모·유형을 기존 값에 맞춤 |
+
+계획의 각 줄 아래 `same IP in: X (…)`는 **포트와 상관없이 같은 IP(대역 포함)를 이미 쓰는 앱**입니다. `CONFLICT`는 아니지만, 적용 때 NETSCOUT가 주소 겹침으로 거부하면 이 목록이 원인 후보입니다. `plan.json`의 `same_ip_apps`에도 남습니다.
+
+적용 중 NETSCOUT가 거부하면 콘솔에 `Stopped at <앱> (FAILED): HTTP 4xx - NETSCOUT: <장비가 보낸 메시지>`와 같은 IP를 쓰는 앱 목록이 함께 나옵니다. 원문은 `last_http_error.txt`에 있습니다.
 
 ### 5.1 서버·계정 설정
 

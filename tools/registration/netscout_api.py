@@ -4,6 +4,26 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
+
+
+def error_text(body, limit=600):
+    """NETSCOUT 오류 응답(XML/텍스트)에서 사람이 읽을 메시지만 뽑는다."""
+    try:
+        root = ET.fromstring(body)
+        text = ' '.join(t.strip() for t in root.itertext() if t.strip())
+    except ET.ParseError:
+        text = body.decode('utf-8', 'replace').strip()
+    return ' '.join(text.split())[:limit]
+
+
+def has_error(body):
+    """200 응답인데 본문이 오류 메시지인 경우."""
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return False
+    return any(el.tag.split('}')[-1] in ('NG1APIErrorMessage', 'ErrorCode', 'errorMessageList', 'errorCode') for el in root.iter())
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -40,13 +60,18 @@ class NetscoutClient:
             detail = exc.read()
             if self.error_handler:
                 self.error_handler(exc.code, detail)
-            raise ValueError(f'HTTP {exc.code}') from exc
+            message = error_text(detail)
+            raise ValueError(f'HTTP {exc.code}' + (f' - NETSCOUT: {message}' if message else '')) from exc
         with response:
             data = response.read()
             if response.status != 200:
                 if self.error_handler:
                     self.error_handler(response.status, data)
                 raise ValueError(f'Unexpected HTTP {response.status}; partial success is not accepted')
+            if method != 'GET' and data and has_error(data):
+                if self.error_handler:
+                    self.error_handler(response.status, data)
+                raise ValueError('NETSCOUT: ' + error_text(data))
             return data
 
     def get_all(self):

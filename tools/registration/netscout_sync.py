@@ -119,10 +119,14 @@ def main():
     client = NetscoutClient(base_url, username, password, ca_file, insecure, http_error)
     inventory = parse_response(client.get_all())
     plan = plan_sync(groups, inventory)
-    public = [{k: item[k] for k in ('action', 'name', 'message')} for item in plan]
+    public = [{**{k: item[k] for k in ('action', 'name', 'message')}, 'same_ip_apps': item.get('related', [])}
+              for item in plan]
     (out / 'plan.json').write_text(json.dumps(public, ensure_ascii=False, indent=2), encoding='utf-8')
     for item in public:
         print(f"{item['action']:<16} {item['name']}: {item['message']}")
+        # 같은 IP(대역 포함)를 이미 쓰는 앱. 포트가 다르면 CONFLICT는 아니지만, NETSCOUT가 거부하면 여기서 원인을 찾는다
+        for other in item['same_ip_apps']:
+            print(f"{'':<16}   same IP in: {other}")
     actionable = [x for x in plan if x['action'] == 'CREATE' or x['action'].startswith('ADD_')]
     if not args.apply:
         print(f'Plan only; {len(actionable)} applicable change(s). Results: {out}')
@@ -160,8 +164,15 @@ def main():
             skipped = [{'action': x['action'], 'name': x['name'], 'status': 'NOT_ATTEMPTED'}
                        for x in actionable[len(results):]]
             (out / 'results.json').write_text(json.dumps(results + skipped, ensure_ascii=False, indent=2), encoding='utf-8')
-            print(f"Stopped at {item['name']} ({record['status']}). "
-                  f"{len(results) - 1} earlier change(s) were applied. Results: {out}")
+            if item.get('related'):
+                record['same_ip_apps'] = item['related']
+                (out / 'results.json').write_text(json.dumps(results + skipped, ensure_ascii=False, indent=2), encoding='utf-8')
+            print(f"Stopped at {item['name']} ({record['status']}): {exc}")
+            for other in item.get('related', []):
+                print(f"    same IP in: {other}")
+            if not item.get('related'):
+                print('    (no other application uses this IP in the inventory read before apply)')
+            print(f"{len(results) - 1} earlier change(s) were applied. Results: {out}")
             raise
         (out / 'results.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'Applied and verified {len(results)} change(s). Results: {out}')

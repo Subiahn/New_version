@@ -30,7 +30,7 @@ def test_same_ip_different_port_vs_existing_is_created():
 
 def test_same_ip_same_port_vs_existing_conflicts():
     action, message = actions([group('dup', 'SBA', 'TCP', '10.0.0.20', '80')])['dup']
-    assert action == 'CONFLICT' and 'web_80 (port 80)' in message
+    assert action == 'CONFLICT' and 'web_80 (SBA, TCP, 10.0.0.20/32, port 80)' in message
 
 
 def test_overlapping_port_range_conflicts():
@@ -45,7 +45,7 @@ def test_same_file_same_ip_different_ports():
     result = actions([group('a', 'SBA', 'TCP', '10.0.0.30', '8080'), group('b', 'SBA', 'TCP', '10.0.0.30', '9090'),
                       group('c', 'SBA', 'TCP', '10.0.0.30', '9000-9100')])
     assert result['a'][0] == 'CREATE' and result['b'][0] == 'CREATE'
-    assert result['c'][0] == 'CONFLICT' and 'b (port 9090) in the same input file' in result['c'][1]
+    assert result['c'][0] == 'CONFLICT' and 'b (SBA, TCP, 10.0.0.30/32, port 9090) in the same input file' in result['c'][1]
 
 
 def test_child_uses_parent_port():
@@ -74,3 +74,23 @@ def test_parent_case_difference_is_not_conflict():
     existing = EXISTING + [{'ApplicationShortName': 'api', 'ApplicationType': 'Server-based Apps', 'ParentApplication': 'tcp',
                             'ServerAddresses': '10.0.0.20/32', 'ServerPortRange': '8443'}]
     assert actions([group('api', 'SBA', 'TCP', '10.0.0.20', '8080')], existing)['api'][0] == 'ADD_PORT'
+
+
+def test_conflict_names_app_and_range_and_related_lists_same_ip():
+    existing = EXISTING + [{'ApplicationShortName': 'big_net', 'ApplicationType': 'Server-based Apps', 'ParentApplication': 'TCP',
+                            'ServerAddresses': '10.0.0.0/16', 'ServerPortRange': '8080'}]
+    plan = {p['name']: p for p in plan_sync([group('new8080', 'CHILD', 'HTTPS', '10.0.5.5', '8080')], existing)}
+    item = plan['new8080']
+    assert item['action'] == 'CONFLICT'
+    assert 'big_net (SBA, TCP, 10.0.0.0/16, port 8080)' in item['message']
+    plan = {p['name']: p for p in plan_sync([group('ok', 'SBA', 'TCP', '10.0.5.5', '9090')], existing)}
+    assert plan['ok']['action'] == 'CREATE'
+    assert plan['ok']['related'] == ['big_net (SBA, TCP, 10.0.0.0/16, port 8080)']
+
+
+def test_netscout_error_text_is_extracted():
+    from netscout_api import error_text, has_error
+    body = (b'<?xml version="1.0"?><NG1APIErrorMessage><ErrorCode>409</ErrorCode>'
+            b'<ErrorMessage>Host address 10.0.5.5 overlaps</ErrorMessage></NG1APIErrorMessage>')
+    assert error_text(body) == '409 Host address 10.0.5.5 overlaps'
+    assert has_error(body) and not has_error(b'<ApplicationConfigurations/>')
