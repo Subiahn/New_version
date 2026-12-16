@@ -286,7 +286,7 @@ python3 ./tools/registration/make_registration.py --run-dir $RUN
 
 ### 5.2 Excel 입력과 승인본 저장
 
-**원칙: 서버 IP 하나는 Application 하나에만 넣을 수 있습니다**(Config API 문서상 SBA 서버 주소는 전체 앱에서 유일). 서버마다 어느 앱에 넣을지 하나만 정하고 유형을 고릅니다.
+**원칙: IP:Port 하나는 Application 하나에만 넣을 수 있습니다.** 같은 IP라도 포트가 다르면 다른 Application으로 등록할 수 있고(이름을 나눔), IP와 포트가 모두 겹칠 때만 계획에서 `CONFLICT`가 됩니다. 자세한 기준은 [README 2.1](tools/registration/README.md#21-먼저-지킬-원칙-ipport-하나는-application-하나에만).
 
 | 하고 싶은 것 | RegistrationType | ParentApplication | IP | Port |
 | ------------ | ---------------- | ----------------- | -- | ---- |

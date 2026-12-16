@@ -49,11 +49,19 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 
 ## 2. 유형 고르기
 
-### 2.1 먼저 지킬 원칙: IP 하나는 Application 하나에만
+### 2.1 먼저 지킬 원칙: IP:Port 하나는 Application 하나에만
 
-**한 서버 IP는 Application 하나에만 넣을 수 있습니다.** Config API 가이드에 SBA의 서버 주소는 *"Must be unique across all applications"*로 되어 있고, 도구도 계획 단계에서 같은 IP가 두 앱에 들어가면 `CONFLICT`로 막습니다. NETSCOUT에 이미 있는 앱과 겹쳐도, 같은 Excel 안에서 겹쳐도 막힙니다.
+**같은 서버 IP라도 포트가 다르면 다른 Application으로 등록할 수 있습니다.** 막히는 것은 **IP와 포트가 모두 겹칠 때**뿐입니다(SBA끼리는 TCP·UDP·SCTP도 같아야 겹침). NETSCOUT에 이미 있는 앱과 겹쳐도, 같은 Excel 안에서 겹쳐도 계획 단계에서 `CONFLICT`로 막습니다.
 
-그래서 **서버(IP)마다 "어느 앱에 넣을지"를 하나만 정한 다음** 유형을 고릅니다.
+| 비교 | 겹친다고 보는 포트 |
+| ---- | ------------------ |
+| SBA | `ServerPortRange` (비어 있으면 모든 포트) |
+| CHILD | 부모 앱의 기본 포트(`ApplicationPort`·`AdditionalPort`) + 이 앱의 `AdditionalPort`. 부모 포트를 모르면 모든 포트 |
+| URL | 모든 포트 (IP만 같아도 충돌, 예전과 같음) |
+
+예: `.20:80`(web) + `.20:8443`(api)은 둘 다 등록됩니다. `.20:80`(web) + `.20:70-90`(other)은 80이 겹쳐 `CONFLICT`입니다.
+
+> Config API 가이드에는 SBA 서버 주소가 *"Must be unique across all applications"*로 적혀 있습니다. 실제 장비에서 같은 IP·다른 포트 등록이 거부되면 적용 단계에서 `FAILED`로 멈추고 `last_http_error.txt`에 이유가 남습니다. 처음에는 한 건으로 확인합니다.
 
 ### 2.2 유형 선택표
 
@@ -105,11 +113,11 @@ WKA는 IP 없이 **NETSCOUT가 보는 모든 트래픽에서** 그 포트를 이
 | 구성 | 결과 | 이유 |
 | ---- | ---- | ---- |
 | `trading_api` `.20`:80 + `trading_api` `.100`:8443 | `same name has different settings/ports` | 같은 이름이면 Port가 같아야 함. 합치면 `.20:8443`, `.100:80`까지 분류됨 |
-| `web` SBA `.20`:80 + `api` SBA `.20`:8443 | 두 번째가 `CONFLICT` | 같은 IP가 두 앱에 (2.1) |
-| `web` CHILD/HTTP `.20` + `api` SBA `.20`:8443 | 두 번째가 `CONFLICT` | 같은 IP가 두 앱에 (2.1) |
+| `web` SBA `.20`:80 + `api` SBA `.20`:80-90 | 두 번째가 `CONFLICT` | 같은 IP·같은 포트(80)가 두 앱에 (2.1) |
+| `web` CHILD/HTTP `.20` + `api` SBA `.20`:80 | 두 번째가 `CONFLICT` | CHILD/HTTP는 HTTP 포트(80)를 쓰므로 `.20:80`이 두 앱에 (2.1) |
 | WKA `TCP` / IP `.20` / 80 | `WKA classifies by port only` 오류 | WKA는 IP를 쓰지 않음. 80은 HTTP가 쓰는 포트라 WKA로도 부적절 |
 
-**같은 서버를 포트마다 다른 앱으로 나누는 것은 지금 도구로 등록할 수 없습니다**(8장). 필요하면 NETSCOUT 화면에서 직접 등록합니다.
+**같은 서버를 포트마다 다른 앱으로 나눌 수 있습니다.** 포트마다 이름을 다르게 해서 행을 나눕니다. 예: `web` SBA `.20`:80, `api` SBA `.20`:8443 → 둘 다 `CREATE`.
 
 ## 3. 검토 Excel 만들기
 
@@ -274,8 +282,8 @@ python .\tools\registration\netscout_sync.py --input .\validation_runs\registrat
 
 | 메시지 | 원인 |
 | ------ | ---- |
-| `Address overlaps application X` | NETSCOUT에 있는 앱 X와 IP가 겹침 (2.1) |
-| `Address overlaps application X in the same input file` | 같은 Excel의 앞쪽 앱 X와 IP가 겹침 (2.1) |
+| `Address and port overlap application X (port N)` | NETSCOUT에 있는 앱 X와 IP·포트가 모두 겹침 (2.1). IP만 같고 포트가 다르면 나오지 않음 |
+| `Address and port overlap application X (port N) in the same input file` | 같은 Excel의 앞쪽 앱 X와 IP·포트가 모두 겹침 (2.1) |
 | `Parent application not found in NETSCOUT: X` | 부모 앱이 없음 (`TCP`·`UDP`·`SCTP`·`IP` 제외) |
 | `CHILD parent must be a Well Known App: X is ...` | CHILD 부모가 SBA·URL 앱 (Config API는 Well Known App 아래 CHILD만 지원) |
 | `URL already used by application X` | URL 중복 |
@@ -383,7 +391,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 
 | 제한 | 내용 | 대신 할 일 |
 | ---- | ---- | ---------- |
-| 같은 서버를 포트마다 다른 앱으로 | SBA 서버 IP 중복은 NETSCOUT가 거부하고, CHILD끼리 같은 IP는 장비에서 확인되지 않아 도구가 막음 | NETSCOUT 화면에서 직접 등록. 자주 필요하면 테스트 서버에서 "부모가 다른 CHILD 두 개, 같은 IP"를 확인한 뒤 도구 규칙 변경 검토 |
+| 같은 IP·다른 포트 | 도구는 허용(IP·포트가 모두 겹칠 때만 `CONFLICT`). Config API 문서상 SBA 서버 주소는 유일해야 한다고 되어 있어, 장비가 거부할 수 있음 | 처음엔 한 건으로 적용해 확인. 거부되면 `last_http_error.txt` 확인 후 화면에서 등록 |
 | WKA 포트 겹침 미검사 | WKA 포트가 기존 앱 포트(예: 80=HTTP)와 겹쳐도 계획은 `CREATE` | 2.3 조건을 사람이 확인. 실제 거부는 적용 때 `FAILED`로 나타남 |
 | IP 레벨 SBA (부모 `IP`) | 지원 안 함. 문서 예시상 응답 유형이 `Well Known Apps`로 바뀌어 확인 단계가 어긋날 수 있음 | 필요하면 화면에서 등록 |
 | Peer-to-Peer, Multicast | 지원 안 함 | 화면에서 등록 |

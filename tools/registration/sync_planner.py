@@ -36,17 +36,67 @@ def _format_ports(values):
     return ports(','.join(str(a) if a == b else f'{a}-{b}' for a, b in spans))
 
 
-def _overlap_owner(addresses, existing, own_name=None):
+TRANSPORTS = {'TCP', 'UDP', 'SCTP'}
+
+
+def _app_mode(app):
+    """기존(inventory) 또는 계획 중 앱의 유형: SBA / CHILD / URL / WKA."""
+    if app.get('_mode'):
+        return app['_mode']
+    kind = app.get('ApplicationType', '')
+    if kind == 'Server-based Apps':
+        return 'SBA'
+    if kind == 'URL Application' or app.get('URLAddress'):
+        return 'URL'
+    if app.get('HostAddresses'):
+        return 'CHILD'
+    return 'WKA'
+
+
+def _footprint(app, by_name):
+    """앱이 분류하는 (주소 목록, 포트 집합 또는 None=모든 포트, 전송 프로토콜 또는 None=모두).
+
+    - SBA: ServerAddresses × ServerPortRange (비어 있으면 모든 포트), 프로토콜은 부모(TCP/UDP/SCTP)
+    - CHILD: HostAddresses × (부모 앱의 ApplicationPort + AdditionalPort). 부모 포트를 모르면 모든 포트
+    - URL 등 그 밖: 주소의 모든 포트 (예전처럼 IP만 겹쳐도 충돌)
+    """
+    mode = _app_mode(app)
+    if mode == 'SBA':
+        addresses = _network_set(app.get('ServerAddresses', ''))
+        port_set = _port_set(app.get('ServerPortRange', '')) or None
+        parent = app.get('ParentApplication', '').upper()
+        return addresses, port_set, parent if parent in TRANSPORTS else None
+    if mode == 'CHILD':
+        addresses = _network_set(app.get('HostAddresses', ''))
+        parent = by_name.get(app.get('ParentApplication', '').casefold(), {})
+        base = _port_set(parent.get('ApplicationPort', '')) | _port_set(parent.get('AdditionalPort', ''))
+        port_set = (base | _port_set(app.get('AdditionalPort', ''))) if base else None
+        return addresses, port_set, None
+    addresses = _network_set(app.get('ServerAddresses', '')) | _network_set(app.get('HostAddresses', ''))
+    return addresses, None, None
+
+
+def _overlap_owner(mine, existing, by_name, own_name=None):
+    """주소·포트·프로토콜이 모두 겹치는 다른 앱 이름. IP가 같아도 포트(또는 TCP/UDP)가 다르면 겹치지 않음."""
+    addresses, port_set, transport = _footprint(mine, by_name)
+    if not addresses:
+        return None
     for app in existing:
         if own_name and app.get('ApplicationShortName', '').casefold() == own_name.casefold():
             continue
-        for key in ('ServerAddresses', 'HostAddresses'):
-            for right in _network_set(app.get(key, '')):
-                other = ipaddress.ip_network(right)
-                for left in addresses:
-                    candidate = ipaddress.ip_network(left)
-                    if candidate.version == other.version and candidate.overlaps(other):
-                        return app.get('ApplicationShortName', '?')
+        other_addresses, other_ports, other_transport = _footprint(app, by_name)
+        if transport and other_transport and transport != other_transport:
+            continue
+        if port_set is not None and other_ports is not None and not (port_set & other_ports):
+            continue
+        for right in other_addresses:
+            other = ipaddress.ip_network(right)
+            for left in addresses:
+                candidate = ipaddress.ip_network(left)
+                if candidate.version == other.version and candidate.overlaps(other):
+                    shared = sorted(port_set & other_ports) if port_set is not None and other_ports is not None else None
+                    where = f" (port {_format_ports(set(shared))})" if shared else ''
+                    return app.get('ApplicationShortName', '?') + where
     return None
 
 
@@ -54,11 +104,8 @@ def _conflict(plan, name, group, message):
     plan.append({'action': 'CONFLICT', 'name': name, 'group': group, 'message': message})
 
 
-def _remember(planned, planned_urls, name, address_key, desired):
-    entry = {'ApplicationShortName': name}
-    if address_key and desired.get(address_key):
-        entry[address_key] = desired[address_key]
-    planned.append(entry)
+def _remember(planned, planned_urls, name, mode, desired):
+    planned.append({**desired, 'ApplicationShortName': name, '_mode': mode})
     if desired.get('URLAddress'):
         planned_urls[desired['URLAddress']] = name
 
@@ -67,8 +114,9 @@ def plan_sync(groups, existing):
     """Return a side-effect-free plan. Updates only add addresses/ports.
 
     Checks (any failure makes the item CONFLICT, and --apply then writes nothing):
-    - server/host address overlaps another existing application
-    - server/host address overlaps another application earlier in the same file
+    - same server/host address AND overlapping port (and same TCP/UDP/SCTP) as another existing application
+      (same IP with different ports is allowed: each IP:Port can belong to a different application)
+    - the same overlap with another application earlier in the same file
     - parent application missing from the inventory (new applications)
     - CHILD parent that is not a Well Known App (e.g. a server-based or URL application)
     - URL already used by another application or earlier in the same file
@@ -83,13 +131,19 @@ def plan_sync(groups, existing):
         current = by_name.get(name.casefold())
         address_key, port_key = ADDRESS_FIELD.get(mode), PORT_FIELD.get(mode)
         desired_addresses = _network_set(desired.get(address_key, '')) if address_key else set()
-        owner = _overlap_owner(desired_addresses, existing, name if current else None)
+        mine = {**desired, '_mode': mode}
+        if current is not None and address_key:
+            # 기존 앱에 IP·포트를 더하는 경우: 더한 뒤의 전체 범위로 다른 앱과 비교한다
+            mine[address_key] = ','.join(sorted(desired_addresses | _network_set(current.get(address_key, ''))))
+            if port_key and current.get(port_key) and desired.get(port_key):
+                mine[port_key] = current[port_key] + ',' + desired[port_key]
+        owner = _overlap_owner(mine, existing, by_name, name if current else None)
         if owner:
-            _conflict(plan, name, group, f'Address overlaps application {owner}')
+            _conflict(plan, name, group, f'Address and port overlap application {owner}')
             continue
-        owner = _overlap_owner(desired_addresses, planned, name)
+        owner = _overlap_owner(mine, planned, by_name, name)
         if owner:
-            _conflict(plan, name, group, f'Address overlaps application {owner} in the same input file')
+            _conflict(plan, name, group, f'Address and port overlap application {owner} in the same input file')
             continue
         url = desired.get('URLAddress')
         if url:
@@ -111,7 +165,7 @@ def plan_sync(groups, existing):
                 _conflict(plan, name, group, f'CHILD parent must be a Well Known App: {parent} is {parent_type}')
                 continue
             plan.append({'action': 'CREATE', 'name': name, 'group': group, 'message': 'Application does not exist'})
-            _remember(planned, planned_urls, name, address_key, desired)
+            _remember(planned, planned_urls, name, mode, desired)
             continue
         incompatible = []
         for key in ('ApplicationType', 'ParentApplication'):
@@ -159,7 +213,7 @@ def plan_sync(groups, existing):
             plan.append({'action': '+'.join(labels), 'name': name, 'group': group,
                          'update_group': update_group, 'verify_group': verify_group,
                          'message': ', '.join(changes)})
-            _remember(planned, planned_urls, name, address_key, desired)
+            _remember(planned, planned_urls, name, mode, desired)
         else:
             plan.append({'action': 'MATCHED', 'name': name, 'group': group, 'message': 'Already matches'})
     return plan
