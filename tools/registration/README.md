@@ -287,7 +287,7 @@ python .\tools\registration\netscout_sync.py --input .\validation_runs\registrat
 | `Parent application not found in NETSCOUT: X` | 부모 앱이 없음 (`TCP`·`UDP`·`SCTP`·`IP` 제외) |
 | `CHILD parent must be a Well Known App: X is ...` | CHILD 부모가 SBA·URL 앱 (Config API는 Well Known App 아래 CHILD만 지원) |
 | `URL already used by application X` | URL 중복 |
-| 유형·부모 불일치 | 같은 이름의 기존 앱과 유형·부모가 다름 (바꿀 수 없는 값) |
+| `Application 'X' already exists in NETSCOUT with different settings (ParentApplication: NETSCOUT=… / Excel=…)` | **같은 이름(대소문자 무시)의 앱이 이미 있어** 도구가 그 앱에 IP·Port를 추가하려 했는데 유형·부모 등이 다름 (바꿀 수 없는 값). 새 앱이면 `ApplicationName`을 다른 이름으로, 기존 앱에 추가하려는 거면 부모·유형을 기존 값에 맞춤 |
 
 ### 5.1 서버·계정 설정
 

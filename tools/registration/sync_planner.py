@@ -169,7 +169,8 @@ def plan_sync(groups, existing):
             continue
         incompatible = []
         for key in ('ApplicationType', 'ParentApplication'):
-            if desired.get(key) and current.get(key) != desired[key]:
+            # 대소문자만 다른 값(TCP/tcp)은 같은 것으로 본다
+            if desired.get(key) and str(current.get(key) or '').casefold() != desired[key].casefold():
                 incompatible.append(key)
         for key, value in desired.items():
             if key in {address_key, port_key, 'ApplicationShortName', 'ApplicationType', 'ParentApplication'}:
@@ -177,8 +178,14 @@ def plan_sync(groups, existing):
             if value and current.get(key) != value:
                 incompatible.append(key)
         if incompatible:
+            # 같은 이름의 앱이 NETSCOUT에 이미 있어 "추가(ADD_IP/ADD_PORT)"로 처리하려다 설정이 달라 멈춘 경우.
+            # 무엇이 다른지 바로 보이게 NETSCOUT 값과 Excel 값을 함께 적는다.
+            detail = '; '.join(f"{k}: NETSCOUT={current.get(k) or '(empty)'} / Excel={desired.get(k)}"
+                               for k in sorted(set(incompatible)))
             plan.append({'action': 'CONFLICT', 'name': name, 'group': group,
-                         'message': 'Different existing settings: ' + ', '.join(sorted(set(incompatible)))})
+                         'message': f"Application '{current.get('ApplicationShortName', name)}' already exists in NETSCOUT "
+                                    f"with different settings ({detail}). Use a new ApplicationName, "
+                                    'or match the existing settings to add IP/Port to it'})
             continue
         changes = {}
         labels = []

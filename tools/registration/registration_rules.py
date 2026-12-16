@@ -220,6 +220,7 @@ def verify(g, apps):
         elif key in ('ServerPortRange','ClientPortRange','AdditionalPort','ApplicationPort'):
             try: same=ports(wanted)==ports(got or '')
             except ValueError: same=False
+        elif key in ('ApplicationType','ParentApplication'): same=text(got).casefold()==text(wanted).casefold()
         else: same=got==wanted
         if not same: differences.append(key)
     if text(actual.get('IsActive')).lower()!='true': differences.append('IsActive (missing/false)')

@@ -60,3 +60,17 @@ def test_add_port_to_existing_checks_combined_range():
                             'ServerAddresses': '10.0.0.20/32', 'ServerPortRange': '8443'}]
     assert actions([group('api', 'SBA', 'TCP', '10.0.0.20', '8443')], existing)['api'][0] == 'MATCHED'
     assert actions([group('api', 'SBA', 'TCP', '10.0.0.20', '80')], existing)['api'][0] == 'CONFLICT'
+
+
+def test_existing_name_with_other_parent_explains():
+    existing = EXISTING + [{'ApplicationShortName': 'App8080', 'ApplicationType': 'Server-based Apps',
+                            'ParentApplication': 'UDP', 'ServerAddresses': '10.9.9.9/32', 'ServerPortRange': '53'}]
+    action, message = actions([group('app8080', 'SBA', 'TCP', '10.0.0.20', '8080')], existing)['app8080']
+    assert action == 'CONFLICT'
+    assert "'App8080' already exists" in message and 'ParentApplication: NETSCOUT=UDP / Excel=TCP' in message
+
+
+def test_parent_case_difference_is_not_conflict():
+    existing = EXISTING + [{'ApplicationShortName': 'api', 'ApplicationType': 'Server-based Apps', 'ParentApplication': 'tcp',
+                            'ServerAddresses': '10.0.0.20/32', 'ServerPortRange': '8443'}]
+    assert actions([group('api', 'SBA', 'TCP', '10.0.0.20', '8080')], existing)['api'][0] == 'ADD_PORT'
