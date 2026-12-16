@@ -94,3 +94,19 @@ def test_netscout_error_text_is_extracted():
             b'<ErrorMessage>Host address 10.0.5.5 overlaps</ErrorMessage></NG1APIErrorMessage>')
     assert error_text(body) == '409 Host address 10.0.5.5 overlaps'
     assert has_error(body) and not has_error(b'<ApplicationConfigurations/>')
+
+
+def test_sba_with_http_parent():
+    existing = EXISTING + [{'ApplicationShortName': 'HTTP', 'ApplicationType': 'Well Known Apps', 'ParentApplication': 'TCP',
+                            'ApplicationPort': '80'}]
+    g = group('web_8080', 'SBA', 'HTTP', '10.0.0.20', '8080')
+    assert g['fields']['ApplicationType'] == 'Server-based Apps' and g['fields']['ParentApplication'] == 'HTTP'
+    assert actions([g], existing)['web_8080'][0] == 'CREATE'          # same IP as web_80, other port
+    assert actions([group('web_dup', 'SBA', 'HTTP', '10.0.0.20', '80')], existing)['web_dup'][0] == 'CONFLICT'
+
+
+def test_sba_http_parent_rejects_protocol():
+    import pytest
+    with pytest.raises(ValueError, match='Leave Protocol empty'):
+        row_fields({'ApplicationName': 'x', 'RegistrationType': 'SBA', 'ParentApplication': 'HTTP',
+                    'Protocol': 'TCP', 'IP': '10.1.1.1', 'Port': '8080'})

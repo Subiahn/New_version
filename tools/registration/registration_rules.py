@@ -52,13 +52,22 @@ def row_fields(d):
     parent = d.get('ParentApplication','')
     protocol = d.get('Protocol','').upper()
     if not parent: raise ValueError('ParentApplication must be explicitly entered')
-    if mode in ('SBA','WKA'):
+    if mode == 'WKA':
         # API에는 Protocol 속성이 없고 ParentApplication이 프로토콜을 정한다. Protocol 칸은 비워도 되고, 넣으면 부모와 같아야 한다.
         if parent not in ('TCP','UDP','SCTP'):
-            hint = ' (to put it under an existing application such as HTTP/HTTPS, use RegistrationType CHILD)' if parent else ''
-            raise ValueError(f'{mode} ParentApplication must be TCP, UDP or SCTP, got {parent or "(empty)"}{hint}')
+            raise ValueError(f'WKA ParentApplication must be TCP, UDP or SCTP, got {parent}')
         if protocol and protocol != parent:
             raise ValueError(f'Protocol {protocol} does not match ParentApplication {parent} (leave Protocol empty to use the parent)')
+    if mode == 'SBA':
+        # SBA(Server-based Apps)는 ApplicationType이다. 부모는 TCP·UDP·SCTP뿐 아니라 HTTP·HTTPS 같은
+        # NETSCOUT의 기존 앱도 된다(장비에서 확인). 부모가 있는지는 계획 단계에서 inventory로 확인한다.
+        if parent.upper() == 'IP':
+            raise ValueError('SBA with parent IP is not supported by this tool')
+        if parent in ('TCP','UDP','SCTP'):
+            if protocol and protocol != parent:
+                raise ValueError(f'Protocol {protocol} does not match ParentApplication {parent} (leave Protocol empty to use the parent)')
+        elif protocol:
+            raise ValueError(f'Leave Protocol empty when ParentApplication is an application ({parent})')
     if mode == 'CHILD' and parent in ('TCP','UDP','SCTP','IP'):
         raise ValueError('CHILD requires an existing application parent, e.g. HTTP/HTTPS/FTP')
     if mode == 'URL' and parent not in ('HTTP','HTTPS'): raise ValueError('URL parent must be HTTP/HTTPS')

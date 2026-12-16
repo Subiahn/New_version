@@ -68,6 +68,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | 하고 싶은 것 | 유형 | ParentApplication | IP | Port |
 | ------------ | ---- | ----------------- | -- | ---- |
 | 이 서버의 이 포트(들)를 앱으로 | **SBA** | `TCP` / `UDP` / `SCTP` | 서버 IP | `8443` 또는 `80,8443` |
+| 이 서버의 이 포트(들)의 HTTP(S) 트래픽을 앱으로 | **SBA** | `HTTP` / `HTTPS` (기존 앱) | 서버 IP | `8080` |
 | 여러 서버가 같은 포트로 같은 서비스 | **SBA** (같은 이름으로 서버마다 한 행) | `TCP` 등 | 행마다 서버 IP | 모든 행이 같은 포트 |
 | 기존 앱(HTTP, HTTPS, FTP 등) 트래픽 중 이 서버 것만 따로 이름 붙이기 | **CHILD** | 기존 Well Known App (`부모 목록` 시트) | 서버 IP | 비움, 또는 기본 외 추가 포트 |
 | 어느 서버든 이 포트면 이 앱 | **WKA** | `TCP` / `UDP` / `SCTP` | **비움** | 포트 1개 |
@@ -166,7 +167,7 @@ Device/Interface는 Detail을 실제로 조회한 대상(`detail_targets.yaml`) 
 | 가운데 | `Hostname`, `관측 TypeCode`, `관측 ShortName`, `Review`, `Description` | 판단용 정보. `Description`만 선택 입력 |
 | 뒤 (숨김) | `ApplicationGroup` ~ `Availability` | 선택 칸 (4.2). `Description`부터 끝까지 열 머리글을 선택 → 마우스 오른쪽 → [숨기기 취소] |
 | 뒤 (숨김) | `Found`, `Site`, `Source URL`, `Error`, `Source` | 출처 (`Source` = `<APP>/<파일>:<시트>!<행>`) |
-| `부모 목록` 시트 | | `ParentApplication`으로 고를 값과 NETSCOUT 등록 상태(3.1). 맨 위 `TCP`·`UDP`·`SCTP`(SBA·WKA), `HTTP`·`HTTPS`(URL·CHILD), 그 아래 run 폴더 `inventory.xlsx`의 Well Known App 전체(CHILD 부모). Inventory가 없으면 시트 없이 기본 5개만 목록에 들어감 |
+| `부모 목록` 시트 | | `ParentApplication`으로 고를 값과 NETSCOUT 등록 상태(3.1). 맨 위 `TCP`·`UDP`·`SCTP`(SBA·WKA), `HTTP`·`HTTPS`(SBA·URL·CHILD), 그 아래 run 폴더 `inventory.xlsx`의 Well Known App 전체(CHILD 부모). Inventory가 없으면 시트 없이 기본 5개만 목록에 들어감 |
 | `안내` 시트 | | 유형별 입력 방법, 입력 순서, 주의사항 |
 
 - **`관측 TypeCode`는 조회 결과의 Application 값(NETSCOUT ApplicationTypeCode) 그대로, `관측 ShortName`은 inventory에서 찾은 같은 Application의 이름(ApplicationShortName)입니다.** 여러 개면 같은 순서로 `1001, 2002` / `my_sba, old_app`처럼 적히고, inventory에 없는 코드는 `?`로 표시됩니다. Inventory를 못 찾으면 `관측 ShortName`은 비어 있습니다.
@@ -182,7 +183,7 @@ Device/Interface는 Detail을 실제로 조회한 대상(`detail_targets.yaml`) 
 | 열 | 내용 |
 | -- | ---- |
 | `ParentApplication (ShortName)` | `ParentApplication` 칸에 넣는 값 (NETSCOUT의 ApplicationShortName) |
-| `쓰는 유형` | `SBA·WKA`(TCP·UDP·SCTP), `URL·CHILD`(HTTP·HTTPS), `CHILD`(그 밖의 Well Known App) |
+| `쓰는 유형` | `SBA·WKA`(TCP·UDP·SCTP), `SBA·URL·CHILD`(HTTP·HTTPS), `CHILD`(그 밖의 Well Known App) |
 | `TypeCode` | ApplicationTypeCode. Registration 시트의 `관측 TypeCode`와 같으면 그 트래픽이 지금 이 앱으로 분류되고 있다는 뜻 |
 | `LongName`, `ApplicationType`, `상위 부모` | 설명, 유형(Well Known Apps 등), 이 앱 자신의 부모 |
 | `ApplicationPort`, `AdditionalPort` | 이 앱이 분류하는 기본 포트와 추가 포트 |
@@ -190,7 +191,7 @@ Device/Interface는 Detail을 실제로 조회한 대상(`detail_targets.yaml`) 
 | `등록된 하위 앱 수`, `등록된 하위 앱 (최대 5개)` | NETSCOUT에서 ParentApplication이 이 앱인 Application. TCP·UDP는 그 위의 SBA·WKA, 그 밖은 CHILD |
 | `설명` | 어떤 유형의 부모로 쓰는지, 기본 포트, 비활성 경고 |
 
-예: `관측 TypeCode`가 `443`이고 부모 목록에서 `HTTPS`의 TypeCode가 `443`이면, 그 서버 트래픽은 지금 HTTPS로 분류되고 있습니다. 이 서버만 따로 이름을 붙이려면 `CHILD` + `HTTPS`, 포트 단위로 새 앱을 만들려면 `SBA` + `TCP`를 고릅니다.
+예: `관측 TypeCode`가 `443`이고 부모 목록에서 `HTTPS`의 TypeCode가 `443`이면, 그 서버 트래픽은 지금 HTTPS로 분류되고 있습니다. 이 서버만 따로 이름을 붙이려면 `CHILD` + `HTTPS`, 포트 단위로 새 앱을 만들려면 `SBA` + `TCP`(또는 HTTP 트래픽이면 `SBA` + `HTTP`)를 고릅니다.
 
 ## 4. Excel 입력 규칙
 
@@ -201,7 +202,7 @@ Device/Interface는 Detail을 실제로 조회한 대상(`detail_targets.yaml`) 
 | `Register` | `Y`면 등록 대상. `N`이나 빈 칸은 무시. 그 밖의 값은 오류. **이름·유형을 지웠으면 `N`으로 바꿉니다** |
 | `ApplicationName` | 최대 32자. `` ` ~ ! @ # $ % ^ & * + = \| \ " ' < > ? `` 불가. 대소문자만 다르면 같은 이름 |
 | `RegistrationType` | `SBA`, `WKA`, `CHILD`, `URL` (2.2) |
-| `ParentApplication` | SBA·WKA: `TCP`·`UDP`·`SCTP` / CHILD: NETSCOUT에 있는 **Well Known App** (`부모 목록` 시트. `TCP`·`UDP`·`SCTP`·`IP`, SBA·URL 앱은 불가) / URL: `HTTP`·`HTTPS` |
+| `ParentApplication` | SBA: `TCP`·`UDP`·`SCTP` 또는 `HTTP`·`HTTPS` 같은 NETSCOUT의 기존 앱(이때 `Protocol`은 비움) / WKA: `TCP`·`UDP`·`SCTP` / CHILD: NETSCOUT에 있는 **Well Known App** (`부모 목록` 시트. `TCP`·`UDP`·`SCTP`·`IP`, SBA·URL 앱은 불가) / URL: `HTTP`·`HTTPS` |
 | `Protocol` | **비워도 됩니다.** API에 없는 칸이고 프로토콜은 부모로 정해집니다. SBA·WKA에 넣으면 부모와 같아야 함. CHILD·URL은 쓰지 않음 |
 | `IP`, `Port` | 유형별로 4.2 |
 | `Description`, `ApplicationGroup`, `ApplicationTag` | 선택. URL은 `Description` 불가. `ApplicationTag` 최대 1024자 |
@@ -371,7 +372,8 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | `Row N: ParentApplication must be explicitly entered` | `Register=Y`인데 부모가 비어 있음 | 부모 입력, 또는 등록 안 할 행이면 `Register=N` |
 | `Row N: RegistrationType must be SBA, WKA, CHILD or URL` | 유형이 비었거나 다른 값 | 유형 입력, 또는 `Register=N` |
 | `Row N: Invalid ApplicationName ...` | 빈 이름, 32자 초과, 금지 문자 | 4.1대로 수정 |
-| `Row N: SBA ParentApplication must be TCP, UDP or SCTP, got HTTP ...` | SBA/WKA 부모로 `HTTP` 같은 앱 | SBA/WKA는 `TCP`·`UDP`·`SCTP`. 기존 앱 아래로 넣으려면 `CHILD` |
+| `Row N: WKA ParentApplication must be TCP, UDP or SCTP, got HTTP` | WKA 부모로 `HTTP` 같은 앱 | WKA는 `TCP`·`UDP`·`SCTP`. HTTP 서버의 포트면 `SBA` + `HTTP` |
+| `Row N: Leave Protocol empty when ParentApplication is an application (HTTP)` | SBA 부모가 `HTTP` 등 앱인데 `Protocol`을 넣음 | `Protocol` 칸을 비움 |
 | `Row N: WKA classifies by port only: clear IP (...)` | WKA 행에 IP가 남아 있음 (검토 Excel은 IP를 자동으로 채움) | IP 칸을 비움. 서버로 분류하려면 SBA/CHILD |
 | `Row N: Protocol ... does not match ParentApplication ...` | `Protocol`과 부모가 다름 | `Protocol`을 비우거나 부모와 같게 |
 | `Row N: same name has different settings/ports` | 같은 이름 행의 Port 등이 다름 | 이름을 나누거나 Port를 같게 (4.3) |

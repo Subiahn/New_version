@@ -32,8 +32,8 @@ HELP = {
     'Register': '등록할 행은 Y. N이나 빈 칸은 무시합니다.',
     'ApplicationName': '등록할 이름 (최대 32자, ` ~ ! @ # $ % ^ & * + = | \\ " \' < > ? 불가). 같은 이름의 행은 IP만 합쳐 하나로 등록되고, 나머지 칸은 같아야 합니다.',
     'RegistrationType': 'SBA: 서버 IP+Port / WKA: Port만 / CHILD: 기존 앱 아래 Host / URL',
-    'ParentApplication': 'SBA·WKA: TCP·UDP·SCTP / CHILD: NETSCOUT에 있는 Well Known App(예: HTTPS, FTP) / URL: HTTP·HTTPS. 목록은 부모 목록 시트(run 폴더 inventory 기준). 직접 입력도 가능',
-    'Protocol': '비워도 됩니다. SBA·WKA는 ParentApplication(TCP·UDP·SCTP) 값이 자동으로 쓰입니다. 넣으면 부모와 같아야 합니다. CHILD·URL은 쓰지 않습니다.',
+    'ParentApplication': 'SBA: TCP·UDP·SCTP 또는 HTTP·HTTPS 등 기존 앱 / WKA: TCP·UDP·SCTP / CHILD: NETSCOUT에 있는 Well Known App(예: HTTPS, FTP) / URL: HTTP·HTTPS. 목록은 부모 목록 시트(run 폴더 inventory 기준). 직접 입력도 가능',
+    'Protocol': '비워도 됩니다. 부모가 TCP·UDP·SCTP면 그 값이 자동으로 쓰이고, 넣으면 부모와 같아야 합니다. 부모가 HTTP 등 앱이면 비웁니다. CHILD·URL은 쓰지 않습니다.',
     'IP': 'SBA·CHILD 필수, WKA는 비움. 여러 개는 쉼표. CIDR 가능 (10.1.1.0/24)',
     'Port': 'SBA·WKA 필수, URL은 비움. 443 / 8080-8090 / 443,8443. 0은 실제 포트로 고침',
     'Hostname': '사내 조회 사이트에서 찾은 Hostname (참고)',
@@ -46,7 +46,7 @@ HELP = {
 GUIDE_ROWS = [
     ['항목', 'SBA', 'WKA', 'CHILD', 'URL', '설명'],
     ['RegistrationType', 'SBA', 'WKA', 'CHILD', 'URL', 'SBA: 서버 IP+Port로 분류 / WKA: Port만 / CHILD: 기존 앱 아래 Host 주소 / URL'],
-    ['ParentApplication', 'TCP·UDP·SCTP', 'TCP·UDP·SCTP', 'Well Known App (예: HTTPS, FTP)', 'HTTP·HTTPS', 'CHILD 부모는 NETSCOUT에 있는 Well Known App이어야 함 (SBA·URL 앱 아래는 불가). 부모 목록 시트 참고'],
+    ['ParentApplication', 'TCP·UDP·SCTP 또는 HTTP·HTTPS 등', 'TCP·UDP·SCTP', 'Well Known App (예: HTTPS, FTP)', 'HTTP·HTTPS', 'CHILD 부모는 NETSCOUT에 있는 Well Known App이어야 함 (SBA·URL 앱 아래는 불가). 부모 목록 시트 참고'],
     ['Protocol', '비워도 됨', '비워도 됨', '쓰지 않음', '쓰지 않음', 'API에는 이 칸이 없고 부모로 정해짐. 비우면 부모 값이 자동으로 쓰이고, 넣으면 부모와 같아야 함'],
     ['IP', '필수', '비움', '필수', '선택 (IPv4는 단일 IP)', '여러 개는 쉼표. CIDR은 네트워크 주소로 (10.1.1.0/24)'],
     ['Port', '필수', '필수 (1개)', '선택', '비움', '443, 8080-8090, 443,8443 (1~65535)'],
@@ -72,7 +72,8 @@ GUIDE_ROWS = [
     ['TypeCode', 'NETSCOUT 내부 코드(ApplicationTypeCode)입니다. Registration 시트의 관측 TypeCode와 같은 값이면 그 트래픽이 이 Application으로 분류되고 있다는 뜻입니다.'],
     ['등록 상태', 'ApplicationType(Well Known Apps 등), 상위 부모, 기본 포트(ApplicationPort)·추가 포트, 그룹, 활성 여부를 inventory 그대로 보여줍니다.'],
     ['하위 앱', 'NETSCOUT에서 ParentApplication이 이 부모인 Application 수와 이름(최대 5개)입니다. TCP·UDP는 그 위에 등록된 SBA·WKA, 그 밖의 부모는 CHILD입니다. CHILD로 넣으면 이 부모의 트래픽 중 지정한 IP의 트래픽만 새 이름으로 분류됩니다.'],
-    ['기본 부모', 'TCP·UDP·SCTP는 SBA·WKA용 전송 프로토콜, HTTP·HTTPS는 URL·CHILD용입니다. 목록 맨 위에 있습니다.'],
+    ['기본 부모', 'TCP·UDP·SCTP는 SBA·WKA용 전송 프로토콜, HTTP·HTTPS는 SBA·URL·CHILD용입니다. 목록 맨 위에 있습니다.'],
+    ['SBA + HTTP', 'SBA는 ApplicationType(Server-based Apps)이고, 부모를 HTTP·HTTPS로 줄 수 있습니다. 예: SBA / HTTP / 서버 IP / 8080 → 그 서버 IP:8080의 HTTP 트래픽이 이 앱. 같은 IP라도 Port가 다르면 다른 이름으로 따로 등록합니다.'],
 ]
 ALIASES = {'ip': 'IP', 'ipaddress': 'IP', 'port': 'Port', 'serverport': 'Port',
            'application': 'Application', 'app': 'Application', 'applications': 'Application',
@@ -212,8 +213,8 @@ BASE_PARENTS = [
     ('TCP', 'SBA·WKA', '전송 프로토콜. SBA(서버 IP+Port)·WKA(Port만)의 부모'),
     ('UDP', 'SBA·WKA', '전송 프로토콜. SBA(서버 IP+Port)·WKA(Port만)의 부모'),
     ('SCTP', 'SBA·WKA', '전송 프로토콜. SBA(서버 IP+Port)·WKA(Port만)의 부모'),
-    ('HTTP', 'URL·CHILD', 'URL 유형(http://)의 부모. CHILD 부모로도 씀'),
-    ('HTTPS', 'URL·CHILD', 'URL 유형(https://)의 부모. CHILD 부모로도 씀'),
+    ('HTTP', 'SBA·URL·CHILD', 'SBA(서버 IP+Port의 HTTP)·URL(http://)·CHILD의 부모'),
+    ('HTTPS', 'SBA·URL·CHILD', 'SBA(서버 IP+Port의 HTTPS)·URL(https://)·CHILD의 부모'),
 ]
 PARENT_SHEET = '부모 목록'
 PARENT_RANGE_NAME = 'ParentList'

@@ -291,6 +291,7 @@ python3 ./tools/registration/make_registration.py --run-dir $RUN
 | 하고 싶은 것 | RegistrationType | ParentApplication | IP | Port |
 | ------------ | ---------------- | ----------------- | -- | ---- |
 | 이 서버의 이 포트(들)를 앱으로 (대부분) | `SBA` | `TCP`·`UDP`·`SCTP` | 서버 IP | `8443` 또는 `80,8443` |
+| 이 서버의 이 포트(들)의 HTTP(S) 트래픽을 앱으로 | `SBA` | `HTTP`·`HTTPS` | 서버 IP | `8080` |
 | 기존 앱(HTTP 등) 트래픽 중 이 서버 것만 따로 | `CHILD` | Well Known App (`부모 목록` 시트) | 서버 IP | 비움 또는 추가 포트 |
 | 어느 서버든 이 전용 포트면 이 앱 | `WKA` | `TCP`·`UDP`·`SCTP` | **비움** | 1개 (다른 앱이 안 쓰는 포트) |
 | URL로 구분 | `URL` | `HTTP`·`HTTPS` | 선택 | 비움 (`URLAddress` 입력) |

@@ -64,8 +64,10 @@ def _footprint(app, by_name):
     if mode == 'SBA':
         addresses = _network_set(app.get('ServerAddresses', ''))
         port_set = _port_set(app.get('ServerPortRange', '')) or None
-        parent = app.get('ParentApplication', '').upper()
-        return addresses, port_set, parent if parent in TRANSPORTS else None
+        parent = app.get('ParentApplication', '')
+        if parent.upper() not in TRANSPORTS:  # SBA 부모가 HTTP 같은 앱이면 그 앱의 전송 프로토콜(HTTP → TCP)
+            parent = by_name.get(parent.casefold(), {}).get('ParentApplication', '')
+        return addresses, port_set, parent.upper() if parent.upper() in TRANSPORTS else None
     if mode == 'CHILD':
         addresses = _network_set(app.get('HostAddresses', ''))
         parent = by_name.get(app.get('ParentApplication', '').casefold(), {})
