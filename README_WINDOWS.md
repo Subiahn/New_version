@@ -66,8 +66,14 @@ $RUN = (Get-ChildItem .\output\$DAY -Directory -Filter run_* | Sort-Object Name 
 등록 (검토 Excel → 승인본 저장 → 계획 확인 → 승인 후 `--apply`):
 
 ```powershell
+# ① 검토 파일 만들기 → run 폴더에 registration_review_....xml 생성
 python .\tools\registration\make_registration.py --run-dir $RUN
+# ② Excel로 열어 Register=Y 등 입력 → .\validation_runs\registration_approved_$DAY.xml 로 다른 이름으로 저장
+#    (파일 형식은 "XML 스프레드시트 2003 (*.xml)" 그대로. .xlsx로 저장하면 DRM이 걸려 읽지 못함)
+# ③ 계획 확인 (GET만)
 python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xml" @CONF
+# ④ 적용 (CONFLICT 없을 때, SYNC 입력)
+python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xml" @CONF --apply
 ```
 
 조회 결과 확인과 Application 등록은 [운영 가이드 4~5장](OPERATIONS_GUIDE.md#4-결과-확인), 단계별 명령은 [부록 A](OPERATIONS_GUIDE.md#10-부록-a-단계별-명령)를 참고하십시오.

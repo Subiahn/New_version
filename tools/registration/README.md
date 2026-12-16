@@ -36,6 +36,7 @@ python3 ./tools/registration/make_registration.py --run-dir ./output/YYYYMMDD/ru
 
 # ② Excel에서 등록할 행에 Register=Y, ApplicationName, RegistrationType, ParentApplication 입력
 #    → ./validation_runs/registration_approved_YYYYMMDD.xml 로 "다른 이름으로 저장"
+#      (파일 형식은 "XML 스프레드시트 2003 (*.xml)" 그대로. .xlsx로 저장하면 DRM이 걸림)
 
 # ③ 계획 확인 (GET만)
 python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xml --config ./config/config.test.yaml
