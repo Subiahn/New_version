@@ -110,3 +110,34 @@ def test_sba_http_parent_rejects_protocol():
     with pytest.raises(ValueError, match='Leave Protocol empty'):
         row_fields({'ApplicationName': 'x', 'RegistrationType': 'SBA', 'ParentApplication': 'HTTP',
                     'Protocol': 'TCP', 'IP': '10.1.1.1', 'Port': '8080'})
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+    def read(self):
+        return self.body
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+
+
+def _client(status, body):
+    from netscout_api import NetscoutClient
+    c = NetscoutClient('https://ns.example:8443', 'u', 'p')
+    c.opener = type('O', (), {'open': lambda self, req, timeout=30: _Resp(status, body)})()
+    return c
+
+
+def test_http_207_success_is_accepted():
+    body = b'<Results><Result><Name>web_8080</Name><Status>201</Status><Message>Created</Message></Result></Results>'
+    c = _client(207, body)
+    assert c.create(b'<x/>') == body and c.last_status == 207
+
+
+def test_http_207_with_failed_item_raises_with_text():
+    import pytest
+    body = b'<Results><Result><Status>409</Status><Message>Server address overlaps app big_net</Message></Result></Results>'
+    with pytest.raises(ValueError, match='HTTP 207 - NETSCOUT: 409 Server address overlaps app big_net'):
+        _client(207, body).create(b'<x/>')

@@ -392,6 +392,7 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | 계획에 `CONFLICT` | 5장 표 참고 | Excel 수정 후 다시 계획 |
 | `Conflicts exist; no changes applied` | `--apply` 시 `CONFLICT` 있음 | 계획부터 다시 |
 | `FAILED` / `WRITTEN_NOT_VERIFIED` | NETSCOUT 거부 또는 확인 실패 | `results.json`, `last_http_error.txt` 확인 |
+| `HTTP 207` | NETSCOUT가 Multi-Status로 응답. 본문에 실패 항목이 없으면 성공으로 보고 다시 조회해 확인함. 실패 항목이 있으면 `HTTP 207 - NETSCOUT: <이유>`로 멈춤 | `results/sync_…/NNNN_CREATE_response.xml`(장비 응답 원문) 확인 |
 
 ## 8. 알려진 제한
 

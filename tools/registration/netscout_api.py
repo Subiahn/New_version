@@ -17,6 +17,25 @@ def error_text(body, limit=600):
     return ' '.join(text.split())[:limit]
 
 
+def failed_status(body):
+    """207 본문에서 항목 결과가 실패인지 (status/code 값이 2xx가 아니거나 fail·error 문구)."""
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        text = body.decode('utf-8', 'replace').lower()
+        return 'fail' in text or 'error' in text
+    for el in root.iter():
+        tag = el.tag.split('}')[-1].lower()
+        value = (el.text or '').strip()
+        if tag in ('status', 'statuscode', 'code', 'httpstatus') and value.isdigit() and not value.startswith('2'):
+            return True
+        if tag in ('status', 'result') and value.lower() in ('failed', 'failure', 'error'):
+            return True
+        if 'error' in tag and value:
+            return True
+    return False
+
+
 def has_error(body):
     """200 응답인데 본문이 오류 메시지인 경우."""
     try:
@@ -44,6 +63,7 @@ class NetscoutClient:
         self.endpoint = base_url.rstrip('/') + '/ng1api/ncm/applications'
         self.auth = base64.b64encode(f'{username}:{password}'.encode()).decode()
         self.error_handler = error_handler
+        self.last_status, self.last_body = None, b''
 
     def request(self, method, payload=None, application_name=None):
         url = self.endpoint
@@ -58,20 +78,25 @@ class NetscoutClient:
             response = self.opener.open(req, timeout=30)
         except urllib.error.HTTPError as exc:
             detail = exc.read()
+            self.last_status, self.last_body = exc.code, detail
             if self.error_handler:
                 self.error_handler(exc.code, detail)
             message = error_text(detail)
             raise ValueError(f'HTTP {exc.code}' + (f' - NETSCOUT: {message}' if message else '')) from exc
         with response:
             data = response.read()
-            if response.status != 200:
+            self.last_status, self.last_body = response.status, data
+            ok = {200} if method == 'GET' else {200, 201, 204, 207}
+            if response.status not in ok:
                 if self.error_handler:
                     self.error_handler(response.status, data)
-                raise ValueError(f'Unexpected HTTP {response.status}; partial success is not accepted')
-            if method != 'GET' and data and has_error(data):
+                raise ValueError(f'Unexpected HTTP {response.status}' + (f' - NETSCOUT: {error_text(data)}' if data else ''))
+            # 207(Multi-Status): 항목별 결과가 본문에 온다. 본문에 오류가 있으면 실패, 없으면 성공으로 보고
+            # 다음 단계(다시 조회해 확인)에서 실제로 등록됐는지 검증한다.
+            if method != 'GET' and data and (has_error(data) or (response.status == 207 and failed_status(data))):
                 if self.error_handler:
                     self.error_handler(response.status, data)
-                raise ValueError('NETSCOUT: ' + error_text(data))
+                raise ValueError(f'HTTP {response.status} - NETSCOUT: ' + error_text(data))
             return data
 
     def get_all(self):

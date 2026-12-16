@@ -149,10 +149,17 @@ def main():
         payload = xml_for(payload_group)
         (out / f"{len(results):04d}_{item['action']}.xml").write_bytes(payload)
         try:
-            if item['action'] == 'CREATE':
-                client.create(payload)
-            else:
-                client.update(item['name'], payload)
+            client.last_status, client.last_body = None, b''
+            try:
+                if item['action'] == 'CREATE':
+                    client.create(payload)
+                else:
+                    client.update(item['name'], payload)
+            finally:
+                # 장비 응답을 항상 남긴다 (207 Multi-Status 본문 등 확인용)
+                record['http_status'] = client.last_status
+                if client.last_body:
+                    (out / f"{len(results):04d}_{item['action']}_response.xml").write_bytes(client.last_body)
             record['status'] = 'WRITTEN'
             current = parse_response(client.get_all())
             verify(item.get('verify_group', item['group']), current)
