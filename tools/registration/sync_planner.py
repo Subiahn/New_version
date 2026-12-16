@@ -200,6 +200,16 @@ def _plan_one(group, by_name, existing, planned, planned_urls, plan):
             # Creating the parent in the same run is deliberately unsupported: register it first.
             _conflict(plan, name, group, f'Parent application not found in NETSCOUT: {parent}')
             return related
+        if mode == 'SBA' and parent.upper() not in TRANSPORTS:
+            # 장비 확인: SBA + HTTP 부모를 POST하면 HTTP 500 (TrafficType.getDisplayParent() null).
+            # 이미 그런 SBA가 NETSCOUT에 있을 때(= 그 장비에서 되는 구성)만 보낸다.
+            proven = [a['ApplicationShortName'] for a in existing if a.get('ApplicationType') == 'Server-based Apps'
+                      and a.get('ParentApplication', '').casefold() == parent.casefold()]
+            if not proven:
+                _conflict(plan, name, group,
+                          f'SBA with parent {parent} is rejected by the Config API (HTTP 500 getDisplayParent null). '
+                          f'Use SBA + TCP with the port, or CHILD + {parent} with the port as AdditionalPort')
+                return related
         parent_type = by_name.get(parent.casefold(), {}).get('ApplicationType', '')
         if mode == 'CHILD' and parent_type and parent_type != 'Well Known Apps':
             # Config API v6.3.4: children are supported only under well-known applications.

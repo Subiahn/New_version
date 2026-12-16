@@ -101,8 +101,12 @@ def test_sba_with_http_parent():
                             'ApplicationPort': '80'}]
     g = group('web_8080', 'SBA', 'HTTP', '10.0.0.20', '8080')
     assert g['fields']['ApplicationType'] == 'Server-based Apps' and g['fields']['ParentApplication'] == 'HTTP'
-    assert actions([g], existing)['web_8080'][0] == 'CREATE'          # same IP as web_80, other port
-    assert actions([group('web_dup', 'SBA', 'HTTP', '10.0.0.20', '80')], existing)['web_dup'][0] == 'CONFLICT'
+    action, message = actions([g], existing)['web_8080']
+    assert action == 'CONFLICT' and 'getDisplayParent' in message   # not proven on this device
+    proven = existing + [{'ApplicationShortName': 'old_web', 'ApplicationType': 'Server-based Apps', 'ParentApplication': 'HTTP',
+                          'ServerAddresses': '10.9.9.9/32', 'ServerPortRange': '8081'}]
+    assert actions([g], proven)['web_8080'][0] == 'CREATE'          # same IP as web_80, other port
+    assert actions([group('web_dup', 'SBA', 'HTTP', '10.0.0.20', '80')], proven)['web_dup'][0] == 'CONFLICT'
 
 
 def test_sba_http_parent_rejects_protocol():

@@ -73,7 +73,7 @@ GUIDE_ROWS = [
     ['등록 상태', 'ApplicationType(Well Known Apps 등), 상위 부모, 기본 포트(ApplicationPort)·추가 포트, 그룹, 활성 여부를 inventory 그대로 보여줍니다.'],
     ['하위 앱', 'NETSCOUT에서 ParentApplication이 이 부모인 Application 수와 이름(최대 5개)입니다. TCP·UDP는 그 위에 등록된 SBA·WKA, 그 밖의 부모는 CHILD입니다. CHILD로 넣으면 이 부모의 트래픽 중 지정한 IP의 트래픽만 새 이름으로 분류됩니다.'],
     ['기본 부모', 'TCP·UDP·SCTP는 SBA·WKA용 전송 프로토콜, HTTP·HTTPS는 SBA·URL·CHILD용입니다. 목록 맨 위에 있습니다.'],
-    ['SBA + HTTP', 'SBA는 ApplicationType(Server-based Apps)이고, 부모를 HTTP·HTTPS로 줄 수 있습니다. 예: SBA / HTTP / 서버 IP / 8080 → 그 서버 IP:8080의 HTTP 트래픽이 이 앱. 같은 IP라도 Port가 다르면 다른 이름으로 따로 등록합니다.'],
+    ['HTTP 서버 포트', '서버 IP:8080 같은 HTTP 서비스는 SBA / TCP / IP / 8080, 또는 CHILD / HTTP / IP / 8080(추가 포트)로 넣습니다. SBA / HTTP는 Config API가 HTTP 500(getDisplayParent null)으로 거부해, NETSCOUT에 이미 그런 SBA가 있을 때만 계획에서 통과시킵니다. 같은 IP라도 Port가 다르면 다른 이름으로 따로 등록합니다.'],
 ]
 ALIASES = {'ip': 'IP', 'ipaddress': 'IP', 'port': 'Port', 'serverport': 'Port',
            'application': 'Application', 'app': 'Application', 'applications': 'Application',

@@ -68,7 +68,9 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | 하고 싶은 것 | 유형 | ParentApplication | IP | Port |
 | ------------ | ---- | ----------------- | -- | ---- |
 | 이 서버의 이 포트(들)를 앱으로 | **SBA** | `TCP` / `UDP` / `SCTP` | 서버 IP | `8443` 또는 `80,8443` |
-| 이 서버의 이 포트(들)의 HTTP(S) 트래픽을 앱으로 | **SBA** | `HTTP` / `HTTPS` (기존 앱) | 서버 IP | `8080` |
+| 이 서버의 이 포트(들)의 HTTP(S) 트래픽을 앱으로 | **CHILD** | `HTTP` / `HTTPS` | 서버 IP | `8080` (추가 포트) |
+
+> `SBA` + 부모 `HTTP`는 Config API가 **HTTP 500 (`TrafficType.getDisplayParent()` null)** 으로 거부했습니다(장비 확인). 그래서 NETSCOUT에 부모가 HTTP인 SBA가 이미 있을 때만 계획에서 통과시키고, 없으면 `CONFLICT`로 막습니다. HTTP 서버의 포트는 위 표처럼 `CHILD` + `HTTP`, 또는 `SBA` + `TCP`로 넣습니다.
 | 여러 서버가 같은 포트로 같은 서비스 | **SBA** (같은 이름으로 서버마다 한 행) | `TCP` 등 | 행마다 서버 IP | 모든 행이 같은 포트 |
 | 기존 앱(HTTP, HTTPS, FTP 등) 트래픽 중 이 서버 것만 따로 이름 붙이기 | **CHILD** | 기존 Well Known App (`부모 목록` 시트) | 서버 IP | 비움, 또는 기본 외 추가 포트 |
 | 어느 서버든 이 포트면 이 앱 | **WKA** | `TCP` / `UDP` / `SCTP` | **비움** | 포트 1개 |
