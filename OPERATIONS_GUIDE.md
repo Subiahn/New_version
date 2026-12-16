@@ -278,10 +278,11 @@ hostname.xlsx ─▶ 5.1 검토 Excel ─▶ 5.2 입력·승인본 저장 ─▶
 python3 ./tools/registration/make_registration.py --run-dir $RUN
 ```
 
-- run 폴더의 모든 Application(`_by_app/<APP>/`의 가장 최근 `hostname*.xlsx`)을 **검토 Excel 하나**로 모아 run 폴더에 저장합니다. 이름에는 Device·Interface·Application이 붙습니다(예: `registration_review_DEV1_if1_HTTPS.xlsx`, `registration_review_MULTI_35if_120apps.xlsx`).
+- run 폴더의 모든 Application(`_by_app/<APP>/`의 가장 최근 `hostname*.xlsx`)을 **검토 Excel 하나**로 모아 run 폴더에 저장합니다. 이름에는 Device·Interface·Application이 붙습니다(예: `registration_review_DEV1_if1_HTTPS.xml`, `registration_review_MULTI_35if_120apps.xml`).
 - 하나로 모으면 승인·계획·적용을 한 번씩만 하면 되고, Application 사이에 겹치는 IP도 계획에서 잡힙니다. Application 하나만 하려면 `--input $RUN/_by_app/<APP>/hostname.xlsx`.
-- Hostname을 찾은 행만 옮기고, 같은 IP:Port는 한 행으로 합쳐 `관측 Application`에 함께 적습니다.
-- 앞쪽 노란 칸이 입력 칸입니다. `부모 목록` 시트(CHILD 부모 후보)와 `안내` 시트가 같이 들어갑니다. 구성 상세는 [README 3장](tools/registration/README.md#3-검토-excel-만들기).
+- 검토 파일은 **XML 스프레드시트 2003(`.xml`)** 입니다. `.xlsx`는 저장할 때 DRM이 걸려 등록 도구가 읽지 못하므로 이 형식으로 만듭니다.
+- Hostname을 찾은 행만 옮기고, 같은 IP:Port는 한 행으로 합칩니다. 관측된 Application은 `관측 TypeCode`(코드)와 `관측 ShortName`(inventory의 이름)으로 같이 보입니다.
+- 앞쪽 노란 칸이 입력 칸입니다. `부모 목록` 시트(부모 후보와 TypeCode·포트·하위 앱 등 NETSCOUT 등록 상태)와 `안내` 시트가 같이 들어갑니다. 구성 상세는 [README 3장](tools/registration/README.md#3-검토-excel-만들기).
 
 ### 5.2 Excel 입력과 승인본 저장
 
@@ -297,18 +298,18 @@ python3 ./tools/registration/make_registration.py --run-dir $RUN
 - 등록할 행은 `Register=Y`, `ApplicationName`(최대 32자), 유형, 부모를 채웁니다. `Protocol`은 비워도 됩니다. 빈 필수 칸은 빨간색으로 보입니다.
 - 같은 이름의 행은 IP만 합쳐 Application 하나가 됩니다. **Port 등 나머지 칸은 같아야** 하므로, 서버마다 포트가 다르면 이름을 나눕니다.
 - 등록하지 않을 행은 `N`으로 둡니다. Port `0`은 실제 포트로 고칩니다.
-- 검토본은 그대로 두고 **다른 이름으로 저장**합니다: `./validation_runs/registration_approved_YYYYMMDD.xlsx`
+- 검토본은 그대로 두고 **다른 이름으로 저장**합니다: `./validation_runs/registration_approved_YYYYMMDD.xml` (파일 형식은 XML 스프레드시트 2003 그대로)
 
 예시와 하면 안 되는 구성은 [README 2장](tools/registration/README.md#2-유형-고르기), 칸별 규칙은 [README 4장](tools/registration/README.md#4-excel-입력-규칙)에 있습니다.
 
 ### 5.3 계획 확인 (NETSCOUT에 GET만)
 
 ```bash
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --config ./config/config.test.yaml
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xml --config ./config/config.test.yaml
 ```
 
 ```powershell
-python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" @CONF
+python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xml" @CONF
 ```
 
 1. Excel을 먼저 검사합니다. 파일이 없거나 입력 오류면 `Input file not found` / `Row N: ...`으로 멈춥니다.
@@ -330,7 +331,7 @@ python .\tools\registration\netscout_sync.py --input ".\validation_runs\registra
 계획에 `CONFLICT`가 없고 예상한 판정만 있을 때, 같은 명령에 `--apply`를 붙입니다.
 
 ```bash
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xlsx --config ./config/config.test.yaml --apply
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_$DAY.xml --config ./config/config.test.yaml --apply
 ```
 
 - 계획을 실행 시점 상태로 **다시 만들어** 보여준 뒤, `SYNC`를 정확히 입력해야 적용합니다. `CONFLICT`가 하나라도 있으면 아무것도 바꾸지 않습니다.

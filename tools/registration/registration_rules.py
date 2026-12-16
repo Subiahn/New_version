@@ -1,15 +1,14 @@
 """Explicit application type validation and NETSCOUT XML contracts."""
 import ipaddress
 import re
-import warnings
 import xml.etree.ElementTree as ET
-from openpyxl import load_workbook
+from spreadsheet_xml import read_tables
 
 HEADERS = ['Register', 'ApplicationName', 'RegistrationType', 'ParentApplication', 'Protocol', 'IP', 'Port', 'Description', 'ApplicationGroup', 'ApplicationTag', 'ClientAddresses', 'ClientPortRange', 'URLAddress', 'ExactMatch', 'ErrorCodeFormat', 'Parameter', 'Logged', 'ResponseTime', 'Session', 'RecordingType', 'RecordingSize', 'Fast', 'Expected', 'Degraded', 'ServiceLevel', 'Availability']
 INVALID = set('`~!@#$%^&*+=|\\"\'<>?')
 MODES = {'SBA': 'Server-based Apps', 'WKA': 'Well Known Apps', 'CHILD': 'Well Known Apps', 'URL': 'URL Application'}
 # 검토 Excel의 참고 칸 (등록에 쓰지 않음). 예전 검토본 열 이름도 포함
-META = {'Application', '관측 Application', 'Hostname', 'Found', 'Site', 'Source URL', 'Error', 'Source', 'Source Sheet', 'Source Row', 'Review'}
+META = {'Application', '관측 Application', '관측 TypeCode', '관측 ShortName', 'Hostname', 'Found', 'Site', 'Source URL', 'Error', 'Source', 'Source Sheet', 'Source Row', 'Review'}
 
 def text(v):
     if v is None: return ''
@@ -122,37 +121,35 @@ def row_fields(d):
     return mode, fields
 
 def read_excel(path):
-    # Excel이 저장하면서 바꾼 드롭다운(다른 시트 목록) 형식 경고는 등록 내용과 무관하므로 숨긴다.
-    with warnings.catch_warnings():
-        warnings.filterwarnings('ignore', message='Data Validation extension is not supported')
-        w=load_workbook(path, read_only=True, data_only=False)
-    try:
-        s=w['Registration'] if 'Registration' in w.sheetnames else w.active
-        iterator=s.iter_rows(); headers=[text(c.value) for c in next(iterator)]
-        if len(set(headers))!=len(headers): raise ValueError('Duplicate headers')
-        if not {'Register','ApplicationName','RegistrationType','ParentApplication'} <= set(headers): raise ValueError('Use the new registration template with RegistrationType and ParentApplication')
-        groups={}
-        for number,cells in enumerate(iterator,2):
-            d=dict(zip(headers,[text(c.value) for c in cells])); flag=d.get('Register','').upper()
-            if flag in ('','N'): continue
-            if flag!='Y': raise ValueError(f'Row {number}: Register must be Y/N')
-            if any(c.data_type=='f' for c in cells): raise ValueError(f'Row {number}: formulas not allowed')
-            try: mode,fields=row_fields(d)
-            except ValueError as exc: raise ValueError(f'Row {number}: {exc}') from exc
-            key=fields['ApplicationShortName'].casefold()
-            if key in groups:
-                # Merge only equivalent address-independent configurations, never expand port cross-products.
-                g=groups[key]; address='HostAddresses' if mode=='CHILD' else 'ServerAddresses'
-                a={k:v for k,v in fields.items() if k!=address}
-                b={k:v for k,v in g['fields'].items() if k!=address}
-                if mode!=g['mode'] or a!=b: raise ValueError(f'Row {number}: same name has different settings/ports')
-                if address in fields:
-                    limit=48 if mode=='URL' else 63 if mode=='SBA' else 100000
-                    g['fields'][address]=networks(g['fields'][address]+','+fields[address],limit,url=mode=='URL')
-                g['rows'].append(number)
-            else: groups[key]={'name':fields['ApplicationShortName'],'mode':mode,'fields':fields,'rows':[number]}
-        return list(groups.values())
-    finally: w.close()
+    """승인된 등록 Excel을 읽는다. XML 스프레드시트 2003(.xml)과 .xlsx 모두 가능 (파일 내용으로 판단)."""
+    tables=read_tables(path)
+    name='Registration' if 'Registration' in tables else next(iter(tables), None)
+    rows=tables.get(name) or []
+    if not rows: raise ValueError('Registration sheet is empty')
+    headers=rows[0][1]
+    if len(set(h for h in headers if h))!=len([h for h in headers if h]): raise ValueError('Duplicate headers')
+    if not {'Register','ApplicationName','RegistrationType','ParentApplication'} <= set(headers): raise ValueError('Use the new registration template with RegistrationType and ParentApplication')
+    groups={}
+    for number,values,has_formula in rows[1:]:
+        d=dict(zip(headers,values)); flag=d.get('Register','').upper()
+        if flag in ('','N'): continue
+        if flag!='Y': raise ValueError(f'Row {number}: Register must be Y/N')
+        if has_formula: raise ValueError(f'Row {number}: formulas not allowed')
+        try: mode,fields=row_fields(d)
+        except ValueError as exc: raise ValueError(f'Row {number}: {exc}') from exc
+        key=fields['ApplicationShortName'].casefold()
+        if key in groups:
+            # Merge only equivalent address-independent configurations, never expand port cross-products.
+            g=groups[key]; address='HostAddresses' if mode=='CHILD' else 'ServerAddresses'
+            a={k:v for k,v in fields.items() if k!=address}
+            b={k:v for k,v in g['fields'].items() if k!=address}
+            if mode!=g['mode'] or a!=b: raise ValueError(f'Row {number}: same name has different settings/ports')
+            if address in fields:
+                limit=48 if mode=='URL' else 63 if mode=='SBA' else 100000
+                g['fields'][address]=networks(g['fields'][address]+','+fields[address],limit,url=mode=='URL')
+            g['rows'].append(number)
+        else: groups[key]={'name':fields['ApplicationShortName'],'mode':mode,'fields':fields,'rows':[number]}
+    return list(groups.values())
 
 def xml_for(g):
     root=ET.Element('ApplicationConfigurations'); app=ET.SubElement(root,'ApplicationConfiguration')

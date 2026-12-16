@@ -6,6 +6,7 @@
 - 서버·계정은 조회와 같은 `config/config.test.yaml`, `config/.env.local`을 씁니다(`--config`).
 - 운영 절차 전체는 [운영 가이드 5장](../../OPERATIONS_GUIDE.md#5-application-등록)에 있고, 이 문서는 유형 고르기·입력 규칙·판정 기준을 자세히 설명합니다.
 - 규칙은 **nGeniusONE Config API 가이드 v6.3.4**(Add Application, 331~365쪽)를 기준으로 합니다.
+- **검토 파일은 Excel의 "XML 스프레드시트 2003"(`.xml`) 형식입니다.** `.xlsx`는 수정 후 저장하면 사내 DRM이 걸려 등록 도구가 읽지 못하므로, Excel이 그대로 열고 저장할 수 있는 `.xml`로 만듭니다. Excel에서 열어 고친 뒤 [저장]하면 `.xml` 그대로 저장됩니다(형식을 `.xlsx`로 바꾸지 않습니다). 등록 도구는 `.xml`과 예전 `.xlsx` 승인본을 모두 읽습니다.
 
 ```text
 hostname.xlsx ─▶ ① 검토 Excel 만들기 ─▶ ② 사람이 입력·승인본 저장 ─▶ ③ 계획 확인 (GET만) ─▶ ④ 적용 (--apply + SYNC) ─▶ ⑤ 재확인 → MATCHED
@@ -31,16 +32,16 @@ hostname.xlsx ─▶ ① 검토 Excel 만들기 ─▶ ② 사람이 입력·승
 ```bash
 # ① 검토 Excel: run 폴더의 모든 Application을 하나로 (API 호출 없음)
 python3 ./tools/registration/make_registration.py --run-dir ./output/YYYYMMDD/run_HHMMSS
-#    → run 폴더에 registration_review_<Device>_<Interface>_<Application>.xlsx 생성
+#    → run 폴더에 registration_review_<Device>_<Interface>_<Application>.xml 생성
 
 # ② Excel에서 등록할 행에 Register=Y, ApplicationName, RegistrationType, ParentApplication 입력
-#    → ./validation_runs/registration_approved_YYYYMMDD.xlsx 로 "다른 이름으로 저장"
+#    → ./validation_runs/registration_approved_YYYYMMDD.xml 로 "다른 이름으로 저장"
 
 # ③ 계획 확인 (GET만)
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --config ./config/config.test.yaml
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xml --config ./config/config.test.yaml
 
 # ④ 적용 (CONFLICT 없을 때만, SYNC 입력)
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --config ./config/config.test.yaml --apply
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xml --config ./config/config.test.yaml --apply
 
 # ⑤ 재확인: ③을 다시 실행 → 전부 MATCHED
 ```
@@ -125,14 +126,14 @@ python3 ./tools/registration/make_registration.py --input ./output/YYYYMMDD/run_
     1 rows  output/20261209/run_233809/_by_app/HTTP/hostname.xlsx
     2 rows  output/20261209/run_233809/_by_app/HTTPS/hostname.xlsx
     0 rows  64 apps (Hostname 없음)
-Total 9 rows (Hostname found=9, same IP:Port merged; skipped_no_hostname=7286) -> output/20261209/run_233809/registration_review_MULTI_3if_71apps.xlsx
+Total 9 rows (Hostname found=9, same IP:Port merged; skipped_no_hostname=7286) -> output/20261209/run_233809/registration_review_MULTI_3if_71apps.xml
 ```
 
 | 옵션 | 설명 |
 | ---- | ---- |
 | `--run-dir` | run 폴더. `_by_app/<APP>/`마다 가장 최근 `hostname*.xlsx`(다시 조회한 `hostname_rerun.xlsx` 포함)를 골라 하나로 합침. 단계별 명령의 날짜 폴더를 주면 `05_hostname/<APP>/hostname_lookup*.xlsx`를 모음 |
 | `--input` | Hostname 결과 Excel 하나. `--run-dir`와 둘 중 하나만 |
-| `--output` | 결과 파일 직접 지정. 이미 있으면 멈춤. 생략하면 자동 이름 |
+| `--output` | 결과 파일 직접 지정(`.xml`만 가능, `.xlsx`는 거부). 이미 있으면 멈춤. 생략하면 자동 이름 |
 | `--sheet` | `IP`·`Port`·`Hostname` 열이 있는 시트가 여러 개일 때 지정 |
 | `--protocol TCP` / `UDP` | 모든 행이 같은 프로토콜일 때만 `Protocol` 칸을 미리 채움 (보통 필요 없음) |
 
@@ -142,9 +143,9 @@ Total 9 rows (Hostname found=9, same IP:Port merged; skipped_no_hostname=7286) -
 
 | 경우 | 이름 |
 | ---- | ---- |
-| Interface 1개, 앱 1개 | `registration_review_DEV1_if1_HTTPS.xlsx` |
-| Interface 1개, 앱 여러 개 | `registration_review_DEV1_if1_12apps.xlsx` |
-| Interface 여러 개 | `registration_review_MULTI_35if_120apps.xlsx` |
+| Interface 1개, 앱 1개 | `registration_review_DEV1_if1_HTTPS.xml` |
+| Interface 1개, 앱 여러 개 | `registration_review_DEV1_if1_12apps.xml` |
+| Interface 여러 개 | `registration_review_MULTI_35if_120apps.xml` |
 
 Device/Interface는 Detail을 실제로 조회한 대상(`detail_targets.yaml`) 기준입니다. 같은 이름이 있으면 `_2`, `_3`을 붙여 기존 파일을 덮어쓰지 않습니다.
 
@@ -153,16 +154,34 @@ Device/Interface는 Detail을 실제로 조회한 대상(`detail_targets.yaml`) 
 | 위치 | 열 | 설명 |
 | ---- | -- | ---- |
 | 앞 (노란색) | `Register`, `ApplicationName`, `RegistrationType`, `ParentApplication`, `Protocol`, `IP`, `Port` | 입력 칸. `IP`, `Port`는 자동으로 채워짐 |
-| 가운데 | `Hostname`, `관측 Application`, `Review`, `Description` | 판단용 정보. `Description`만 선택 입력 |
-| 뒤 (접힘) | `ApplicationGroup` ~ `Availability` | 선택 칸 (4.2). 표 위 `+`로 펼침 |
-| 뒤 (접힘) | `Found`, `Site`, `Source URL`, `Error`, `Source` | 출처 (`Source` = `<APP>/<파일>:<시트>!<행>`) |
-| `부모 목록` 시트 | | `ParentApplication`으로 고를 값. 맨 위 `TCP`·`UDP`·`SCTP`(SBA·WKA), `HTTP`·`HTTPS`(URL·CHILD), 그 아래 run 폴더 `inventory.xlsx`의 Well Known App 전체(CHILD 부모). Inventory가 없으면 시트 없이 기본 5개만 목록에 들어감 |
+| 가운데 | `Hostname`, `관측 TypeCode`, `관측 ShortName`, `Review`, `Description` | 판단용 정보. `Description`만 선택 입력 |
+| 뒤 (숨김) | `ApplicationGroup` ~ `Availability` | 선택 칸 (4.2). `Description`부터 끝까지 열 머리글을 선택 → 마우스 오른쪽 → [숨기기 취소] |
+| 뒤 (숨김) | `Found`, `Site`, `Source URL`, `Error`, `Source` | 출처 (`Source` = `<APP>/<파일>:<시트>!<행>`) |
+| `부모 목록` 시트 | | `ParentApplication`으로 고를 값과 NETSCOUT 등록 상태(3.1). 맨 위 `TCP`·`UDP`·`SCTP`(SBA·WKA), `HTTP`·`HTTPS`(URL·CHILD), 그 아래 run 폴더 `inventory.xlsx`의 Well Known App 전체(CHILD 부모). Inventory가 없으면 시트 없이 기본 5개만 목록에 들어감 |
 | `안내` 시트 | | 유형별 입력 방법, 입력 순서, 주의사항 |
 
-- **같은 IP:Port는 한 행으로 합칩니다.** 여러 Application·조회 사이트에서 나온 같은 IP:Port는 한 행이 되고 `관측 Application`에 `HTTP, HTTPS`처럼 함께 적힙니다. IP만 같고 Port가 다르면 따로 둡니다.
+- **`관측 TypeCode`는 조회 결과의 Application 값(NETSCOUT ApplicationTypeCode) 그대로, `관측 ShortName`은 inventory에서 찾은 같은 Application의 이름(ApplicationShortName)입니다.** 여러 개면 같은 순서로 `1001, 2002` / `my_sba, old_app`처럼 적히고, inventory에 없는 코드는 `?`로 표시됩니다. Inventory를 못 찾으면 `관측 ShortName`은 비어 있습니다.
+- **같은 IP:Port는 한 행으로 합칩니다.** 여러 Application·조회 사이트에서 나온 같은 IP:Port는 한 행이 되고 관측 칸에 함께 적힙니다. IP만 같고 Port가 다르면 따로 둡니다.
 - **`Review`에는 확인할 점만** 적힙니다: Port 0 또는 비어 있음, Hostname 여러 개, Protocol 여러 개, Found 실패, 조회 Error. 비어 있으면 특이사항 없음.
 - 모든 행은 `Register = N`으로 시작하고, 이름·유형·부모는 비워 둡니다(자동으로 만들지 않음).
 - `Register=Y`인데 유형별 필수 칸이 비어 있으면 그 칸이 **빨간색**, 선택한 행의 IP는 초록색으로 보입니다. 열 제목에 마우스를 올리면 설명이 나옵니다.
+
+### 3.1 `부모 목록` 시트 보는 법
+
+`ParentApplication` 드롭다운의 값과, 그 Application이 NETSCOUT에 **어떻게 등록되어 있는지**를 inventory 그대로 보여줍니다. 맨 위 5줄(파란 배경)은 기본 부모입니다.
+
+| 열 | 내용 |
+| -- | ---- |
+| `ParentApplication (ShortName)` | `ParentApplication` 칸에 넣는 값 (NETSCOUT의 ApplicationShortName) |
+| `쓰는 유형` | `SBA·WKA`(TCP·UDP·SCTP), `URL·CHILD`(HTTP·HTTPS), `CHILD`(그 밖의 Well Known App) |
+| `TypeCode` | ApplicationTypeCode. Registration 시트의 `관측 TypeCode`와 같으면 그 트래픽이 지금 이 앱으로 분류되고 있다는 뜻 |
+| `LongName`, `ApplicationType`, `상위 부모` | 설명, 유형(Well Known Apps 등), 이 앱 자신의 부모 |
+| `ApplicationPort`, `AdditionalPort` | 이 앱이 분류하는 기본 포트와 추가 포트 |
+| `ApplicationGroup`, `IsActive` | 그룹, 활성 여부 (`false`면 설명 칸에 경고) |
+| `등록된 하위 앱 수`, `등록된 하위 앱 (최대 5개)` | NETSCOUT에서 ParentApplication이 이 앱인 Application. TCP·UDP는 그 위의 SBA·WKA, 그 밖은 CHILD |
+| `설명` | 어떤 유형의 부모로 쓰는지, 기본 포트, 비활성 경고 |
+
+예: `관측 TypeCode`가 `443`이고 부모 목록에서 `HTTPS`의 TypeCode가 `443`이면, 그 서버 트래픽은 지금 HTTPS로 분류되고 있습니다. 이 서버만 따로 이름을 붙이려면 `CHILD` + `HTTPS`, 포트 단위로 새 앱을 만들려면 `SBA` + `TCP`를 고릅니다.
 
 ## 4. Excel 입력 규칙
 
@@ -216,17 +235,17 @@ WKA·CHILD 추가 칸의 허용 값:
 ### 4.4 열 지우기와 승인본 저장
 
 - 필수 칸(`Register` ~ `Port`)만 남기고 나머지 열은 지워도 됩니다. 새 열을 만들어 값을 넣으면 오류입니다.
-- 검토본은 그대로 두고 **다른 이름으로 저장**합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xlsx`. 수식 없이 값만 둡니다.
+- 검토본은 그대로 두고 **다른 이름으로 저장**합니다. 예: `./validation_runs/registration_approved_YYYYMMDD.xml`. 파일 형식은 **XML 스프레드시트 2003 (\*.xml)** 그대로 둡니다(Excel 통합 문서 `.xlsx`로 저장하면 DRM이 걸림). "일부 기능이 손실될 수 있습니다" 안내가 나오면 [예]. 수식 없이 값만 둡니다.
 - 등록 도구는 `Registration` 시트(없으면 첫 시트)를 읽습니다.
 
 ## 5. 계획 확인
 
 ```bash
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --config ./config/config.test.yaml
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xml --config ./config/config.test.yaml
 ```
 
 ```powershell
-python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xlsx --config .\config\config.test.yaml
+python .\tools\registration\netscout_sync.py --input .\validation_runs\registration_approved_YYYYMMDD.xml --config .\config\config.test.yaml
 # 또는 조회 때 정한 $CONF 사용: ... --input <파일> @CONF
 ```
 
@@ -286,7 +305,7 @@ python .\tools\registration\netscout_sync.py --input .\validation_runs\registrat
 ## 6. 적용과 확인
 
 ```bash
-python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xlsx --config ./config/config.test.yaml --apply
+python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registration_approved_YYYYMMDD.xml --config ./config/config.test.yaml --apply
 ```
 
 1. 계획을 **다시 만들어** 보여줍니다. 저장된 `plan.json`을 쓰지 않고 실행 시점의 NETSCOUT 상태로 판정합니다.
@@ -373,7 +392,8 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 
 | 파일 | 역할 |
 | ---- | ---- |
-| `make_registration.py` | Hostname Excel(하나 또는 run 폴더 전체) → 검토 Excel. API 호출 없음 |
+| `make_registration.py` | Hostname Excel(하나 또는 run 폴더 전체) → 검토 파일(`.xml`). API 호출 없음 |
+| `spreadsheet_xml.py` | XML 스프레드시트 2003 쓰기, `.xml`·`.xlsx` 읽기 |
 | `netscout_sync.py` | Excel 검사 → 연결 정보 결정 → 계획 → (`--apply`) 적용·확인 |
 | `registration_rules.py` | 입력값 검증, 같은 이름 행 합치기, XML 생성 |
 | `sync_planner.py` | `CREATE` / `MATCHED` / `ADD_IP` / `ADD_PORT` / `CONFLICT` 판정 |
@@ -381,6 +401,6 @@ python3 ./tools/registration/netscout_sync.py --input ./validation_runs/registra
 | `tests/` | 자동 테스트 |
 
 ```bash
-python3 -m pytest -q tools/registration          # 64 passed, 4 subtests passed
+python3 -m pytest -q tools/registration
 python3 -m compileall -q ./tools/registration
 ```

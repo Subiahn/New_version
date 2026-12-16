@@ -67,7 +67,7 @@ $RUN = (Get-ChildItem .\output\$DAY -Directory -Filter run_* | Sort-Object Name 
 
 ```powershell
 python .\tools\registration\make_registration.py --run-dir $RUN
-python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xlsx" @CONF
+python .\tools\registration\netscout_sync.py --input ".\validation_runs\registration_approved_$DAY.xml" @CONF
 ```
 
 조회 결과 확인과 Application 등록은 [운영 가이드 4~5장](OPERATIONS_GUIDE.md#4-결과-확인), 단계별 명령은 [부록 A](OPERATIONS_GUIDE.md#10-부록-a-단계별-명령)를 참고하십시오.
